@@ -1,0 +1,44 @@
+# music-rename configuration example.
+# Copy to ~/.config/music-rename/config.toml (or pass --config PATH).
+
+# true : `run` writes a CSV for you to review, then you run `apply`.
+# false: `run` renames right away (Japanese-looking names are still left alone).
+review = true
+
+# Which fields to rename.
+fields = ["artist", "album_artist"]
+
+# "itunes" (no account needed) or "musickit" (Apple Developer Program key needed).
+source = "itunes"
+
+# Days to keep API responses in the local cache.
+cache_ttl_days = 30
+
+# backup_dir = "~/Library/Application Support/music-rename/backups"
+# cache_path = "~/Library/Caches/music-rename/cache.sqlite3"
+
+[rate_limit]
+itunes_interval_sec = 3.0       # iTunes Search API allows roughly 20 calls per minute
+musicbrainz_interval_sec = 1.1  # MusicBrainz requires at most 1 call per second
+musickit_interval_sec = 0.2
+
+[matching]
+album_min = 1   # album titles that must match for "high" confidence
+title_min = 2   # or: song titles that must match for "high" confidence
+
+[origin]
+extra_jp_genres = []   # genre names that should also count as Japanese
+
+[exclude]
+artists = []           # names never to rename, e.g. ["ヤセイ・コレクティブ"]
+
+[overrides]
+# Your own dictionary. Used before any API lookup.
+# "ジョーイ・バッドアス" = "Joey Bada$$"
+
+[musickit]
+key_path = ""          # path to AuthKey_XXXXXXXXXX.p8 (never commit this file)
+key_id = ""
+team_id = ""
+storefront = "jp"
+# Or set MUSIC_RENAME_MUSICKIT_KEY_PATH / _KEY_ID / _TEAM_ID

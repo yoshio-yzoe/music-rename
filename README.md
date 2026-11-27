@@ -1,0 +1,113 @@
+# music-rename
+
+[日本語](README.ja.md)
+
+Rename **katakana artist names of non-Japanese artists** in the macOS Music app
+(e.g. `マドンナ` → `Madonna`, `エルトン・ジョン & キキ・ディー` → `Elton John & Kiki Dee`)
+while leaving Japanese artists (`スピッツ`, `ヨルシカ`, ...) untouched.
+
+- Works without any account: English names come from the public **iTunes Search API**.
+- Optional **Apple Music API (MusicKit)** support if you are in the Apple Developer Program.
+- You review every change in a **CSV** first (can be turned off).
+- Every write is recorded first, and **`undo`** puts everything back.
+
+## Requirements
+
+- macOS with the Music app (tested on macOS 26)
+- Python 3.11+
+- On first run macOS asks whether your terminal may control **Music**. Allow it
+  (System Settings → Privacy & Security → Automation).
+
+## Install
+
+```sh
+uv tool install music-rename          # or: pipx install music-rename
+uv tool install 'music-rename[musickit]'   # with Apple Music API support
+```
+
+## Usage
+
+Keep the Music app open.
+
+```sh
+music-rename scan                     # list katakana names (no network)
+
+music-rename plan -o plan.csv         # look up English names, write a CSV
+#   edit plan.csv: set action to apply/skip, fix "proposed" if needed
+music-rename apply plan.csv --dry-run # show what would change
+music-rename apply plan.csv           # rename
+
+music-rename undo ~/Library/Application\ Support/music-rename/backups/<file>.jsonl
+```
+
+### Review on / off
+
+| | review on (default) | review off |
+|---|---|---|
+| Command | `plan` → edit CSV → `apply` | `run --no-review` (or `review = false`) |
+| Foreign, high confidence | apply | apply |
+| Foreign, medium / low confidence | skip (decide in the CSV) | **apply** |
+| Looks Japanese | skip | skip |
+
+Even with review off a CSV record and a backup are written, so `undo` always works.
+**Try review on first**: the Japanese/foreign guess is only a guess.
+
+### CSV columns
+
+| column | meaning |
+|---|---|
+| `action` | `apply` or `skip` — edit this |
+| `original` | current value in the library (do not edit) |
+| `proposed` | new value — edit if you prefer another spelling |
+| `confidence` | `high` / `medium` / `low` / `none`: how well the catalog artist's albums and songs match your library |
+| `origin` | `jp` / `foreign` / `unknown` and `origin_reason`: why |
+| `fields`, `track_count`, `sample_albums`, `catalog_url`, `note` | context for your review |
+
+## How it decides
+
+1. **Candidates**: the katakana name is searched in the Japanese storefront with English
+   localization (`lang=en_us`). Collaborations (`A & B`, `A feat. B`) are tried as a
+   whole first (so `サイモン&ガーファンクル` → `Simon & Garfunkel`), then part by part.
+2. **Confidence**: album and song titles of the candidate are compared with what is in
+   your library. `high` = at least 1 album or 2 songs match.
+3. **Japanese or not**: names with kanji/hiragana are Japanese. Otherwise MusicBrainz
+   (country `JP`) and Japanese genres (J-Pop, Anime, ...) are used. Apple's catalog has
+   no "country" field, so MusicKit does not improve this part.
+
+## Configuration
+
+See [`config.example.toml`](config.example.toml). Copy it to
+`~/.config/music-rename/config.toml`. Useful settings:
+
+- `[exclude] artists`: names you never want renamed
+- `[overrides]`: your own `"カタカナ" = "English"` dictionary (used before the APIs)
+
+### Apple Music API (optional)
+
+1. Create a MusicKit key in your Apple Developer account and download the `.p8` file.
+2. Set `[musickit] key_path`, `key_id`, `team_id` (or the `MUSIC_RENAME_MUSICKIT_*`
+   environment variables) and run with `--source musickit`.
+
+The key stays on your machine; the developer token is generated in memory.
+
+## Notes and limits
+
+- **Speed**: the iTunes Search API allows about 20 calls per minute, so the first run
+  takes about 6 seconds per name. Results are cached for 30 days.
+- **iCloud Music Library**: renamed Apple Music tracks kept their new names on the Mac
+  and synced to iPhone in our tests, but Apple may change this behaviour.
+- Smart playlists that filter on an artist name will need to be updated by hand.
+- Only artist names are sent to the APIs; nothing else from your library leaves your Mac.
+
+## Development
+
+```sh
+uv sync
+uv run ruff check && uv run ruff format --check && uv run mypy && uv run pytest
+MUSIC_RENAME_TEST_PID=<persistent id> uv run pytest -m music   # touches one real track
+uv run python scripts/smoke_live.py                            # checks the live APIs
+```
+
+## License
+
+MIT

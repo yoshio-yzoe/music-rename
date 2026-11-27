@@ -22,6 +22,10 @@ classifiers = [
     "Topic :: Multimedia :: Sound/Audio",
 ]
 
+[project.urls]
+Homepage = "https://github.com/yoshio-yzoe/music-rename"
+Issues = "https://github.com/yoshio-yzoe/music-rename/issues"
+
 [project.optional-dependencies]
 musickit = ["PyJWT[crypto]>=2.8"]
 
