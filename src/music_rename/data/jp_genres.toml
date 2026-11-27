@@ -1,0 +1,26 @@
+# Apple Music genre names that suggest a Japanese artist.
+# Compared case-insensitively after NFKC normalization. Extend via [origin] extra_jp_genres.
+genres = [
+  "J-Pop",
+  "J-Rock",
+  "J-Hip-Hop",
+  "Japanese Hip-Hop/Rap",
+  "Kayokyoku",
+  "歌謡曲",
+  "Enka",
+  "演歌",
+  "Anime",
+  "アニメ",
+  "Idol",
+  "アイドル",
+  "Visual-kei",
+  "ヴィジュアル系",
+  "Japanese",
+  "J-Jazz",
+  "J-Dance",
+  "J-Synth",
+  "J-Punk",
+  "J-Ska",
+  "J-Reggae",
+  "Vocaloid",
+]

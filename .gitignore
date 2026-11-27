@@ -1,0 +1,13 @@
+.tmp/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+*.p8
+*.csv
+!tests/fixtures/**/*.csv

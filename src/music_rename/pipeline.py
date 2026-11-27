@@ -1,0 +1,353 @@
+"""scan -> resolve -> decide -> (CSV) -> apply."""
+
+from __future__ import annotations
+
+import unicodedata
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from music_rename.backup import BackupLog, new_backup_path, write_with_backup
+from music_rename.config import MatchingConfig
+from music_rename.katakana import has_japanese_script, has_katakana, normalize, split_collab
+from music_rename.library import LibraryGateway
+from music_rename.matcher import score
+from music_rename.models import (
+    CONFIDENCE_ORDER,
+    Action,
+    Candidate,
+    Change,
+    Confidence,
+    Field,
+    NameEntry,
+    OriginResult,
+    Proposal,
+    Resolution,
+    TrackRef,
+    WriteResult,
+    min_confidence,
+)
+from music_rename.origin import OriginJudge
+from music_rename.plan_csv import PlanRow
+from music_rename.sources.base import NameSource, SourceError
+
+Progress = Callable[[str], None]
+
+VARIOUS_ARTISTS = frozenset(
+    normalize(v).casefold()
+    for v in ("Various Artists", "V.A.", "VA", "ヴァリアス・アーティスト", "オムニバス")
+)
+MAX_CANDIDATES = 3
+
+
+def _is_various(name: str) -> bool:
+    return normalize(name).casefold() in VARIOUS_ARTISTS
+
+
+def collect_entries(tracks: Iterable[TrackRef], fields: Sequence[Field]) -> list[NameEntry]:
+    """Group tracks by each unique katakana-containing field value."""
+    acc: dict[str, dict[str, set[str]]] = {}
+    ids: dict[str, list[str]] = {}
+    for t in tracks:
+        for f in fields:
+            value = t.get(f)
+            if not value or not has_katakana(value):
+                continue
+            a = acc.setdefault(
+                value, {"fields": set(), "albums": set(), "titles": set(), "genres": set()}
+            )
+            a["fields"].add(f)
+            if t.album and not _is_various(t.album_artist):
+                a["albums"].add(t.album)
+            if t.name:
+                a["titles"].add(t.name)
+            if t.genre:
+                a["genres"].add(t.genre)
+            track_ids = ids.setdefault(value, [])
+            if not track_ids or track_ids[-1] != t.persistent_id:
+                track_ids.append(t.persistent_id)
+    return [
+        NameEntry(
+            original=value,
+            fields=frozenset(f for f in ("artist", "album_artist") if f in a["fields"]),
+            track_ids=tuple(ids[value]),
+            albums=frozenset(a["albums"]),
+            titles=frozenset(a["titles"]),
+            genres=frozenset(a["genres"]),
+        )
+        for value, a in sorted(acc.items())
+    ]
+
+
+def _same_name(a: str, b: str) -> bool:
+    return (
+        unicodedata.normalize("NFKC", a).casefold() == unicodedata.normalize("NFKC", b).casefold()
+    )
+
+
+@dataclass
+class Resolver:
+    """Finds the English name for one katakana name, scored against the library entry."""
+
+    source: NameSource
+    matching: MatchingConfig
+    overrides: dict[str, str] = field(default_factory=dict)
+
+    def resolve_name(self, name: str, entry: NameEntry) -> Resolution:
+        override = self.overrides.get(name) or self.overrides.get(normalize(name))
+        if override:
+            return Resolution(
+                override, "high", Candidate(override, "", None, "dictionary"), "user dictionary"
+            )
+        try:
+            candidates = self.source.search_artist(name)
+        except SourceError as e:
+            return Resolution(None, "none", None, f"search failed: {e}")
+        if not candidates:
+            return Resolution(None, "none", None, "no candidate found")
+        best: Resolution | None = None
+        only = len(candidates) == 1
+        for cand in candidates[:MAX_CANDIDATES]:
+            try:
+                titles = self.source.catalog_titles(cand)
+            except SourceError as e:
+                note = f"catalog lookup failed: {e}"
+                result = Resolution(cand.name, "low", cand, note)
+            else:
+                s = score(entry.albums, entry.titles, titles, self.matching, only_candidate=only)
+                result = Resolution(cand.name, s.confidence, cand)
+            if (
+                best is None
+                or CONFIDENCE_ORDER[result.confidence] > CONFIDENCE_ORDER[best.confidence]
+            ):
+                best = result
+            if best.confidence == "high":
+                break
+        assert best is not None  # noqa: S101 (candidates is non-empty)
+        return best
+
+
+@dataclass(frozen=True)
+class PartResult:
+    name: str
+    resolution: Resolution | None  # None: part has no katakana and is kept as is
+
+
+@dataclass(frozen=True)
+class EntryResolution:
+    proposed: str | None
+    confidence: Confidence
+    parts: tuple[PartResult, ...]
+    notes: tuple[str, ...]
+
+    @property
+    def candidates(self) -> list[Candidate]:
+        return [
+            p.resolution.candidate for p in self.parts if p.resolution and p.resolution.candidate
+        ]
+
+
+def resolve_entry(resolver: Resolver, entry: NameEntry) -> EntryResolution:
+    original = entry.original
+    split = split_collab(original)
+    whole = resolver.resolve_name(original, entry)
+    whole_result = EntryResolution(
+        whole.proposed,
+        whole.confidence,
+        (PartResult(original, whole),),
+        (whole.note,) if whole.note else (),
+    )
+    if not split.is_collab:
+        return whole_result
+    # A collaboration may only be replaced as a whole by a name that is itself a collaboration
+    # (e.g. "Simon & Garfunkel"); otherwise "Elton John & Kiki Dee" would lose Kiki Dee.
+    whole_ok = whole.proposed is not None and split_collab(whole.proposed).is_collab
+    if whole_ok and whole.confidence == "high":
+        return whole_result
+
+    parts: list[PartResult] = []
+    names: list[str] = []
+    notes: list[str] = []
+    confidences: list[Confidence] = []
+    for part in split.names:
+        if not has_katakana(part):
+            parts.append(PartResult(part, None))
+            names.append(part)
+            continue
+        r = resolver.resolve_name(part.strip(), entry)
+        parts.append(PartResult(part, r))
+        confidences.append(r.confidence)
+        if r.proposed is None:
+            names.append(part)
+            notes.append(f"{part.strip()}: {r.note or 'no candidate'}")
+        else:
+            # keep surrounding whitespace of the original piece
+            lead = part[: len(part) - len(part.lstrip())]
+            trail = part[len(part.rstrip()) :]
+            names.append(lead + r.proposed + trail)
+    conf = min_confidence(confidences)
+    split_result = EntryResolution(split.join(names), conf, tuple(parts), tuple(notes))
+    if whole_ok and CONFIDENCE_ORDER[whole.confidence] > CONFIDENCE_ORDER[conf]:
+        return whole_result
+    return split_result
+
+
+def judge_origin(judge: OriginJudge, entry: NameEntry, res: EntryResolution) -> OriginResult:
+    results: list[OriginResult] = []
+    for p in res.parts:
+        if p.resolution is None:
+            continue
+        genres = set(entry.genres)
+        cand = p.resolution.candidate
+        if cand is not None and cand.genre:
+            genres.add(cand.genre)
+        results.append(judge.judge(p.name.strip(), genres))
+    if not results:
+        return OriginResult("unknown", "no katakana part")
+    for wanted in ("jp", "unknown"):
+        hits = [r for r in results if r.origin == wanted]
+        if hits:
+            return OriginResult(hits[0].origin, " / ".join(r.reason for r in hits))
+    return OriginResult("foreign", " / ".join(r.reason for r in results))
+
+
+def default_action(
+    origin: str, confidence: Confidence, proposed: str | None, original: str, *, review: bool
+) -> Action:
+    if origin == "jp" or proposed is None or proposed == original or confidence == "none":
+        return "skip"
+    if review:
+        return "apply" if confidence == "high" else "skip"
+    return "apply"
+
+
+def make_proposal(
+    entry: NameEntry,
+    res: EntryResolution,
+    origin: OriginResult,
+    *,
+    review: bool,
+) -> Proposal:
+    proposed = res.proposed
+    notes = list(res.notes)
+    if proposed is not None and _same_name(proposed, entry.original):
+        notes.append("already in the proposed form")
+    cands = res.candidates
+    source = cands[0].source if cands else None
+    urls = [c.url for c in cands if c.url]
+    return Proposal(
+        entry=entry,
+        proposed=proposed,
+        confidence=res.confidence,
+        origin=origin.origin,
+        origin_reason=origin.reason,
+        action=default_action(
+            origin.origin, res.confidence, proposed, entry.original, review=review
+        ),
+        source=source,
+        catalog_url=" ".join(urls),
+        notes=tuple(notes),
+    )
+
+
+def excluded_proposal(entry: NameEntry, reason: str) -> Proposal:
+    return Proposal(
+        entry=entry,
+        proposed=None,
+        confidence="none",
+        origin="jp",
+        origin_reason=reason,
+        action="skip",
+        source=None,
+        catalog_url="",
+    )
+
+
+@dataclass
+class Planner:
+    resolver: Resolver
+    judge: OriginJudge
+    progress: Progress = lambda _msg: None
+
+    def plan(self, entries: Sequence[NameEntry], *, review: bool) -> list[Proposal]:
+        proposals: list[Proposal] = []
+        total = len(entries)
+        for i, entry in enumerate(entries, start=1):
+            if normalize(entry.original).casefold() in self.judge.exclude:
+                p = excluded_proposal(entry, "excluded by config")
+            elif has_japanese_script(entry.original):
+                p = excluded_proposal(entry, "contains kanji/hiragana")
+            else:
+                res = resolve_entry(self.resolver, entry)
+                origin = judge_origin(self.judge, entry, res)
+                p = make_proposal(entry, res, origin, review=review)
+            proposals.append(p)
+            arrow = p.proposed or "(no candidate)"
+            status = f"{p.confidence}, {p.origin}, {p.action}"
+            self.progress(f"[{i}/{total}] {entry.original} -> {arrow} ({status})")
+        return proposals
+
+
+# ---------------------------------------------------------------- apply
+
+
+@dataclass(frozen=True)
+class ApplySummary:
+    changes: list[Change]
+    results: list[WriteResult]
+    backup_path: Path | None
+
+    def count(self, status: str) -> int:
+        return sum(1 for r in self.results if r.status == status)
+
+
+def build_changes(
+    rows: Sequence[PlanRow], tracks: Iterable[TrackRef], fields: Sequence[Field]
+) -> list[Change]:
+    """Changes for every track whose field *currently* equals an approved row's original."""
+    approved = {r.original: r for r in rows if r.action == "apply" and r.proposed != r.original}
+    changes: list[Change] = []
+    for t in tracks:
+        for f in fields:
+            row = approved.get(t.get(f))
+            if row is not None and f in row.fields:
+                changes.append(Change(t.persistent_id, f, row.original, row.proposed))
+    return changes
+
+
+def apply_rows(
+    library: LibraryGateway,
+    rows: Sequence[PlanRow],
+    fields: Sequence[Field],
+    backup_dir: Path,
+    *,
+    dry_run: bool,
+) -> ApplySummary:
+    tracks = library.read_tracks()  # re-read: only tracks that still match are changed
+    changes = build_changes(rows, tracks, fields)
+    if dry_run or not changes:
+        return ApplySummary(changes, [], None)
+    log = BackupLog(new_backup_path(backup_dir))
+    results = write_with_backup(library, log, changes)
+    return ApplySummary(changes, results, log.path)
+
+
+def proposals_to_rows(proposals: Sequence[Proposal]) -> list[PlanRow]:
+    return [
+        PlanRow(
+            line=i,
+            action=p.action,
+            original=p.entry.original,
+            proposed=p.proposed or "",
+            fields=tuple(f for f in ("artist", "album_artist") if f in p.entry.fields),
+        )
+        for i, p in enumerate(proposals, start=2)
+    ]
+
+
+def uncertain_applied(proposals: Sequence[Proposal]) -> dict[Confidence, int]:
+    counts: dict[Confidence, int] = {}
+    for p in proposals:
+        if p.action == "apply" and p.confidence in ("low", "medium"):
+            counts[p.confidence] = counts.get(p.confidence, 0) + 1
+    return counts

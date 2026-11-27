@@ -1,0 +1,81 @@
+[project]
+name = "music-rename"
+version = "0.1.0"
+description = "Rename katakana artist names of non-Japanese artists in the macOS Music app to their original (English) names."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "yoshioyamazoe" }]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["apple-music", "macos", "music", "metadata", "katakana", "itunes"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Environment :: MacOS X",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: Japanese",
+    "Natural Language :: English",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Multimedia :: Sound/Audio",
+]
+
+[project.optional-dependencies]
+musickit = ["PyJWT[crypto]>=2.8"]
+
+[project.scripts]
+music-rename = "music_rename.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "PyJWT[crypto]>=2.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.10.4,<0.11.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PL", "PT", "S", "C4", "RET", "PTH"]
+ignore = [
+    "PLR2004", # magic values in comparisons are fine in tests and small rules
+    "PLR0913", # dataclass-like constructors
+    "PLR0911", # command dispatch and validation return early by design
+    "S603",    # subprocess without shell is intended (osascript)
+    "S607",    # osascript is resolved via PATH on purpose
+    "RUF001",  # ambiguous unicode characters: katakana/fullwidth handling is the point
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR0915", "S108"]
+"scripts/**" = ["S310", "T201"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["jwt", "jwt.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["music: tests that drive the real macOS Music app (run explicitly with -m music)"]
+addopts = "-m 'not music' --strict-markers"
+
+[tool.coverage.run]
+source = ["music_rename"]
+branch = true

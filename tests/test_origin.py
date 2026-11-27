@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+from music_rename.http import HttpError
+from music_rename.origin import MusicBrainzClient, OriginJudge, load_default_jp_genres
+from tests.fakes import FakeFetcher
+
+
+def mb_response(*artists: dict[str, object]) -> dict[str, object]:
+    return {"artists": list(artists)}
+
+
+def make(responses: dict[str, object], **kw: object) -> tuple[OriginJudge, FakeFetcher]:
+    fetcher = FakeFetcher()
+    client = MusicBrainzClient(fetcher)
+    for name, data in responses.items():
+        fetcher.responses[client.query_url(name)] = data
+    extra = kw.get("extra", ())
+    exclude = kw.get("exclude", ())
+    assert isinstance(extra, tuple)
+    assert isinstance(exclude, tuple)
+    return OriginJudge.create(client, extra, exclude), fetcher
+
+
+JP = {"name": "スピッツ", "score": 100, "country": "JP"}
+US = {"name": "Someone", "score": 100, "country": "US"}
+NONE = mb_response()
+
+
+def test_default_genres_loaded() -> None:
+    assert "J-Pop" in load_default_jp_genres()
+
+
+def test_mb_jp() -> None:  # O001
+    j, _ = make({"スピッツ": mb_response(JP)})
+    assert j.judge("スピッツ", ["J-Pop"]).origin == "jp"
+
+
+def test_mb_jp_non_japanese_genre() -> None:  # O002
+    j, _ = make({"ヨルシカ": mb_response({**JP, "name": "ヨルシカ"})})
+    assert j.judge("ヨルシカ", ["Alternative"]).origin == "jp"
+
+
+def test_mb_foreign() -> None:  # O003
+    j, _ = make({"X": mb_response(US)})
+    assert j.judge("X", ["Pop"]).origin == "foreign"
+
+
+def test_mb_foreign_but_japanese_genre_is_unknown() -> None:  # O004
+    j, _ = make({"X": mb_response(US)})
+    assert j.judge("X", ["J-Pop"]).origin == "unknown"
+
+
+def test_no_mb_and_japanese_genre() -> None:  # O005
+    j, _ = make({"X": NONE})
+    assert j.judge("X", ["j-pop"]).origin == "jp"
+
+
+def test_no_mb_and_other_genre_is_weak_foreign() -> None:  # O006
+    j, _ = make({"マドンナ": NONE})
+    r = j.judge("マドンナ", ["Pop"])
+    assert r.origin == "foreign"
+    assert "weak" in r.reason
+
+
+def test_low_score_ignored() -> None:  # O007
+    j, _ = make({"X": mb_response({**JP, "score": 70})})
+    assert j.judge("X", ["Rock"]).origin == "foreign"
+
+
+def test_area_japan() -> None:  # O008
+    j, _ = make({"X": mb_response({"name": "X", "score": 95, "area": {"name": "Japan"}})})
+    assert j.judge("X", ["Rock"]).origin == "jp"
+
+
+def test_exclude_skips_network() -> None:  # O009
+    j, f = make({}, exclude=("マドンナ",))
+    assert j.judge("マドンナ", ["Pop"]).origin == "jp"
+    assert f.calls == []
+
+
+def test_extra_genres() -> None:  # O010
+    j, _ = make({"X": NONE}, extra=("Visual Kei",))
+    assert j.judge("X", ["visual kei"]).origin == "jp"
+
+
+def test_mb_failure_falls_back_to_genre() -> None:  # O101
+    j, _ = make({"X": HttpError("u", 503, "HTTP error"), "Y": HttpError("u", 503, "HTTP error")})
+    r = j.judge("X", ["Rock"])
+    assert r.origin == "foreign"
+    assert "unavailable" in r.reason
+    assert j.judge("Y", ["J-Pop"]).origin == "jp"
+
+
+def test_query_escapes_lucene_specials() -> None:
+    url = MusicBrainzClient(FakeFetcher()).query_url('A"B')
+    assert "%5C%22" in url  # backslash-escaped quote
+
+
+def test_disabled_musicbrainz() -> None:
+    j = OriginJudge.create(None)
+    assert j.judge("X", ["Pop"]).origin == "foreign"
