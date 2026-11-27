@@ -185,3 +185,44 @@ def test_build_changes_respects_fields_and_current_values() -> None:
     tracks = [track("1", "マドンナ", "マドンナ"), track("2", "スピッツ", "スピッツ")]
     changes = build_changes(rows, tracks, ("artist", "album_artist"))
     assert [(c.persistent_id, c.field, c.new) for c in changes] == [("1", "artist", "Madonna")]
+
+
+def test_collab_tie_prefers_catalog_spelling() -> None:
+    # real case: parts gave "Wayne Fontana&Wayne Fontana & The Mindbenders"
+    src = FakeSource(
+        artists={
+            "ウェイン・フォンタナ&ザ・マインドベンダーズ": [
+                cand("Wayne Fontana & The Mindbenders", "1")
+            ],
+            "ウェイン・フォンタナ": [cand("Wayne Fontana", "2")],
+            "ザ・マインドベンダーズ": [cand("Wayne Fontana & The Mindbenders", "1")],
+        },
+    )
+    e = collect_entries(
+        [track("1", "ウェイン・フォンタナ&ザ・マインドベンダーズ", "Various Artists")], ("artist",)
+    )[0]
+    assert resolve_entry(resolver(src), e).proposed == "Wayne Fontana & The Mindbenders"
+
+
+def test_secondary_collaborator_is_not_judged_by_lead_albums() -> None:
+    # real case: "エルトン・ジョン & リアン・ライムス" was low because Diamonds is Elton's album
+    src = FakeSource(
+        artists={
+            "エルトン・ジョン": [cand("Elton John", "1")],
+            "リアン・ライムス": [cand("LeAnn Rimes", "2")],
+        },
+        catalogs={"1": catalog(["Diamonds"]), "2": catalog(["Blue"])},
+    )
+    e = collect_entries(
+        [track("1", "エルトン・ジョン & リアン・ライムス", album="Diamonds")], ("artist",)
+    )[0]
+    r = resolve_entry(resolver(src), e)
+    assert (r.proposed, r.confidence) == ("Elton John & LeAnn Rimes", "medium")
+
+
+def test_catalog_without_english_name_is_jp() -> None:
+    # real case: カルデラビスタ / メシア The Fly came back in katakana
+    src = FakeSource(artists={"カルデラビスタ": [cand("カルデラビスタ", "1")]})
+    e = collect_entries([track("1", "カルデラビスタ")], ("artist",))
+    p = Planner(resolver(src), StubJudge({})).plan(e, review=False)[0]
+    assert (p.origin, p.action) == ("jp", "skip")

@@ -22,7 +22,7 @@ def make(responses: dict[str, object], **kw: object) -> tuple[OriginJudge, FakeF
 
 
 JP = {"name": "スピッツ", "score": 100, "country": "JP"}
-US = {"name": "Someone", "score": 100, "country": "US"}
+US = {"name": "X", "score": 100, "country": "US"}
 NONE = mb_response()
 
 
@@ -63,7 +63,7 @@ def test_no_mb_and_other_genre_is_weak_foreign() -> None:  # O006
 
 
 def test_low_score_ignored() -> None:  # O007
-    j, _ = make({"X": mb_response({**JP, "score": 70})})
+    j, _ = make({"X": mb_response({**JP, "name": "X", "score": 70})})
     assert j.judge("X", ["Rock"]).origin == "foreign"
 
 
@@ -99,3 +99,26 @@ def test_query_escapes_lucene_specials() -> None:
 def test_disabled_musicbrainz() -> None:
     j = OriginJudge.create(None)
     assert j.judge("X", ["Pop"]).origin == "foreign"
+
+
+def test_fuzzy_musicbrainz_hit_is_ignored() -> None:
+    # real case: "ガンナ" (Gunna) returned 桐島カンナ (JP) with score 100
+    hit = {
+        "name": "桐島カンナ",
+        "score": 100,
+        "country": "JP",
+        "aliases": [{"name": "桐島 カンナ"}],
+    }
+    j, _ = make({"ガンナ": mb_response(hit)})
+    assert j.judge("ガンナ", ["Hip-Hop/Rap"]).origin == "foreign"
+
+
+def test_alias_match_counts() -> None:
+    hit = {
+        "name": "The Drifters",
+        "score": 100,
+        "country": "JP",
+        "aliases": [{"name": "ザ・ドリフターズ"}],
+    }
+    j, _ = make({"ザ ドリフターズ": mb_response(hit)})
+    assert j.judge("ザ ドリフターズ", ["Pop"]).origin == "jp"

@@ -93,7 +93,8 @@ class Resolver:
     matching: MatchingConfig
     overrides: dict[str, str] = field(default_factory=dict)
 
-    def resolve_name(self, name: str, entry: NameEntry) -> Resolution:
+    def resolve_name(self, name: str, entry: NameEntry, *, lead: bool = True) -> Resolution:
+        """``lead=False`` for secondary collaborators: the albums belong to the lead artist."""
         override = self.overrides.get(name) or self.overrides.get(normalize(name))
         if override:
             return Resolution(
@@ -106,15 +107,21 @@ class Resolver:
         if not candidates:
             return Resolution(None, "none", None, "no candidate found")
         best: Resolution | None = None
-        only = len(candidates) == 1
-        for cand in candidates[:MAX_CANDIDATES]:
+        for rank, cand in enumerate(candidates[:MAX_CANDIDATES]):
             try:
                 titles = self.source.catalog_titles(cand)
             except SourceError as e:
                 note = f"catalog lookup failed: {e}"
                 result = Resolution(cand.name, "low", cand, note)
             else:
-                s = score(entry.albums, entry.titles, titles, self.matching, only_candidate=only)
+                s = score(
+                    entry.albums,
+                    entry.titles,
+                    titles,
+                    self.matching,
+                    top_candidate=rank == 0,
+                    albums_are_own=lead,
+                )
                 result = Resolution(cand.name, s.confidence, cand)
             if (
                 best is None
@@ -169,12 +176,12 @@ def resolve_entry(resolver: Resolver, entry: NameEntry) -> EntryResolution:
     names: list[str] = []
     notes: list[str] = []
     confidences: list[Confidence] = []
-    for part in split.names:
+    for index, part in enumerate(split.names):
         if not has_katakana(part):
             parts.append(PartResult(part, None))
             names.append(part)
             continue
-        r = resolver.resolve_name(part.strip(), entry)
+        r = resolver.resolve_name(part.strip(), entry, lead=index == 0)
         parts.append(PartResult(part, r))
         confidences.append(r.confidence)
         if r.proposed is None:
@@ -187,7 +194,9 @@ def resolve_entry(resolver: Resolver, entry: NameEntry) -> EntryResolution:
             names.append(lead + r.proposed + trail)
     conf = min_confidence(confidences)
     split_result = EntryResolution(split.join(names), conf, tuple(parts), tuple(notes))
-    if whole_ok and CONFIDENCE_ORDER[whole.confidence] > CONFIDENCE_ORDER[conf]:
+    # On a tie prefer the catalog's own spelling of the act (e.g. "John Mayall & The
+    # Bluesbreakers") over parts glued together (which may even duplicate a name).
+    if whole_ok and CONFIDENCE_ORDER[whole.confidence] >= CONFIDENCE_ORDER[conf]:
         return whole_result
     return split_result
 
@@ -197,8 +206,11 @@ def judge_origin(judge: OriginJudge, entry: NameEntry, res: EntryResolution) -> 
     for p in res.parts:
         if p.resolution is None:
             continue
-        genres = set(entry.genres)
         cand = p.resolution.candidate
+        if cand is not None and (has_katakana(cand.name) or has_japanese_script(cand.name)):
+            results.append(OriginResult("jp", f"catalog has no English name ({cand.name})"))
+            continue
+        genres = set(entry.genres)
         if cand is not None and cand.genre:
             genres.add(cand.genre)
         results.append(judge.judge(p.name.strip(), genres))

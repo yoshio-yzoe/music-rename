@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from importlib import resources
-from typing import Literal
+from typing import Literal, cast
 
 from music_rename.http import Fetcher, HttpError, build_url
 from music_rename.models import OriginResult
@@ -27,6 +27,19 @@ def load_default_jp_genres() -> frozenset[str]:
 
 def _norm(value: str) -> str:
     return unicodedata.normalize("NFKC", value).strip().casefold()
+
+
+def _key(value: str) -> str:
+    """Comparison key: NFKC, casefold, no spaces or middle dots."""
+    return "".join(ch for ch in _norm(value) if not ch.isspace() and ch not in "・･")
+
+
+def _names(artist: dict[str, object]) -> set[str]:
+    names = {artist.get("name"), artist.get("sort-name")}
+    aliases = artist.get("aliases")
+    if isinstance(aliases, list):
+        names |= {a.get("name") for a in aliases if isinstance(a, dict)}
+    return {_key(n) for n in names if isinstance(n, str)}
 
 
 def _escape_lucene(value: str) -> str:
@@ -67,6 +80,8 @@ class MusicBrainzClient:
             score = a.get("score")
             if not isinstance(score, int) or score < MIN_SCORE:
                 continue
+            if _key(name) not in _names(cast("dict[str, object]", a)):
+                continue  # fuzzy hit (e.g. ガンナ -> 桐島カンナ): ignore
             country = a.get("country")
             area = a.get("area")
             area_name = area.get("name") if isinstance(area, dict) else None

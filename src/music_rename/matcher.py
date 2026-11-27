@@ -40,12 +40,16 @@ def score(
     catalog: CatalogTitles,
     cfg: MatchingConfig,
     *,
-    only_candidate: bool,
+    top_candidate: bool,
+    albums_are_own: bool = True,
 ) -> MatchScore:
     """Score one candidate.
 
-    ``only_candidate`` is True when the search returned exactly one artist; it lets an
-    entry with no albums of its own (compilation-only) reach "medium" instead of "low".
+    ``top_candidate`` is True for the first search result; it lets an entry with no
+    albums of its own (compilation tracks, featured artists) reach "medium" instead of
+    "low", because there is nothing in the library to contradict the search ranking.
+    ``albums_are_own=False`` (secondary collaborators): album matches still count, but a
+    mismatch is not evidence against the candidate, since the albums belong to the lead.
     """
     lib_albums = normalized_set(library_albums)
     lib_titles = normalized_set(library_titles)
@@ -57,7 +61,11 @@ def score(
     confidence: Confidence
     if album_hits >= album_min or title_hits >= title_min:
         confidence = "high"
-    elif title_hits >= 1 or album_hits >= 1 or (not lib_albums and only_candidate):
+    elif (
+        title_hits >= 1
+        or album_hits >= 1
+        or ((not lib_albums or not albums_are_own) and top_candidate)
+    ):
         confidence = "medium"
     else:
         confidence = "low"
