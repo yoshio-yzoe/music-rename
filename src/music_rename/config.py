@@ -40,6 +40,8 @@ class RateLimits:
 class MatchingConfig:
     album_min: int = 1
     title_min: int = 2
+    verify_titles: int = 2  # songs tried when confirming a "medium" name (0 disables)
+    verify_country: str = "us"  # storefront whose English credits are compared
 
 
 @dataclass(frozen=True)
@@ -197,6 +199,8 @@ def config_from_mapping(data: dict[str, object]) -> Config:
         matching=MatchingConfig(
             album_min=_int(m, "album_min", MatchingConfig.album_min, problems),
             title_min=_int(m, "title_min", MatchingConfig.title_min, problems),
+            verify_titles=_int(m, "verify_titles", MatchingConfig.verify_titles, problems),
+            verify_country=_str(m, "verify_country", MatchingConfig.verify_country, problems),
         ),
         extra_jp_genres=tuple(_str_list(origin, "extra_jp_genres", problems)),
         exclude_artists=frozenset(_str_list(exclude, "artists", problems)),

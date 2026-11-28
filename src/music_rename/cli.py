@@ -71,7 +71,7 @@ def default_planner(cfg: Config, refresh: bool, progress: Callable[[str], None])
         token.get()  # fail early on missing settings / bad key
         source = MusicKitSource(fetcher, token, storefront=cfg.musickit.storefront)
     else:
-        source = ITunesSource(fetcher)
+        source = ITunesSource(fetcher, verify_country=cfg.matching.verify_country)
     judge = OriginJudge.create(MusicBrainzClient(fetcher), cfg.extra_jp_genres, cfg.exclude_artists)
     return Planner(Resolver(source, cfg.matching, cfg.overrides), judge, progress)
 

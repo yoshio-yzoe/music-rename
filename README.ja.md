@@ -59,7 +59,7 @@ music-rename undo ~/Library/Application\ Support/music-rename/backups/<ファイ
 | `action` | `apply` か `skip`。ここを編集します |
 | `original` | ライブラリの今の値（編集しない） |
 | `proposed` | 変更後の値。別の表記にしたければ編集します |
-| `confidence` | `high` / `medium` / `low` / `none`。カタログ側の作品とライブラリの作品がどれだけ一致したか |
+| `confidence` | `high` / `medium` / `low` / `none`。カタログ側の作品とライブラリの作品がどれだけ一致したか。`medium` の名前は、手元の曲がカタログで提案どおりの英語名でクレジットされていれば `high` に上がる（iTunes のみ。確認 1 曲あたり約 6 秒） |
 | `origin` | `jp` / `foreign` / `unknown`。理由は `origin_reason` |
 | `fields`, `track_count`, `sample_albums`, `catalog_url`, `note` | 確認用の情報 |
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from music_rename.http import Fetcher, HttpError, build_url
+from music_rename.katakana import normalize
+from music_rename.matcher import normalize_title
 from music_rename.models import Candidate, CatalogTitles
 from music_rename.sources.base import SourceError
 
@@ -38,6 +40,9 @@ class ITunesSource:
     country: str = "jp"
     lang: str = "en_us"
     limit: int = 5
+    verify_country: str = "us"
+    song_limit: int = 25
+    max_verify_tracks: int = 10
     name: str = "itunes"
 
     def search_url(self, katakana_name: str) -> str:
@@ -63,6 +68,20 @@ class ITunesSource:
                 "limit": 200,
             },
         )
+
+    def song_search_url(self, original: str, title: str) -> str:
+        return build_url(
+            SEARCH_URL,
+            {
+                "term": f"{title} {original}",
+                "country": self.country,
+                "entity": "song",
+                "limit": self.song_limit,
+            },
+        )
+
+    def track_lookup_url(self, track_ids: list[str]) -> str:
+        return build_url(LOOKUP_URL, {"id": ",".join(track_ids), "country": self.verify_country})
 
     def _get(self, url: str) -> list[dict[str, object]]:
         try:
@@ -101,3 +120,27 @@ class ITunesSource:
             if title:
                 titles.add(title)
         return CatalogTitles(frozenset(albums), frozenset(titles))
+
+    def credited_names(self, original: str, title: str) -> list[str]:
+        want_title = normalize_title(title)
+        want_artist = normalize(original).casefold()
+        if not want_title:
+            return []
+        track_ids: list[str] = []
+        for r in self._get(self.song_search_url(original, title)):
+            track_id = _str(r, "trackId")
+            if (
+                track_id
+                and track_id not in track_ids
+                and normalize_title(_str(r, "trackName") or "") == want_title
+                and normalize(_str(r, "artistName") or "").casefold() == want_artist
+            ):
+                track_ids.append(track_id)
+        if not track_ids:
+            return []
+        names: list[str] = []
+        for r in self._get(self.track_lookup_url(track_ids[: self.max_verify_tracks])):
+            name = _str(r, "artistName")
+            if name and name not in names:
+                names.append(name)
+        return names

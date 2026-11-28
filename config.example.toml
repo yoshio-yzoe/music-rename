@@ -25,6 +25,8 @@ musickit_interval_sec = 0.2
 [matching]
 album_min = 1   # album titles that must match for "high" confidence
 title_min = 2   # or: song titles that must match for "high" confidence
+verify_titles = 2       # "medium" names: library songs looked up to confirm the name (0 = off)
+verify_country = "us"   # storefront whose English credits are compared with the proposal
 
 [origin]
 extra_jp_genres = []   # genre names that should also count as Japanese

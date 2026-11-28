@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from music_rename.models import Candidate, CatalogTitles
 
@@ -24,4 +24,17 @@ class NameSource(Protocol):
 
     def catalog_titles(self, candidate: Candidate) -> CatalogTitles:
         """Album and song titles of the candidate artist in the catalog."""
+        ...
+
+
+@runtime_checkable
+class SongVerifier(Protocol):
+    """Optional capability: confirm a proposal through a song the library actually has."""
+
+    def credited_names(self, original: str, title: str) -> list[str]:
+        """English artist credits of catalog songs titled ``title`` credited to ``original``.
+
+        Only songs whose title and local (katakana) credit both match the library are used.
+        An empty list means "not found"; failures raise :class:`SourceError`.
+        """
         ...

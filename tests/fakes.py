@@ -109,6 +109,21 @@ class FakeSource:
         return self.catalogs.get(candidate.source_id, CatalogTitles(frozenset(), frozenset()))
 
 
+@dataclass
+class FakeVerifyingSource(FakeSource):
+    """FakeSource that also implements SongVerifier."""
+
+    credits: dict[tuple[str, str], list[str] | Exception] = field(default_factory=dict)
+    song_checks: list[tuple[str, str]] = field(default_factory=list)
+
+    def credited_names(self, original: str, title: str) -> list[str]:
+        self.song_checks.append((original, title))
+        value = self.credits.get((original, title), [])
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
 def cand(name: str, sid: str, genre: str | None = "Pop") -> Candidate:
     return Candidate(name, sid, genre, "itunes", f"https://music.apple.com/jp/artist/{sid}")
 

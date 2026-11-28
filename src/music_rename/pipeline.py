@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from music_rename.backup import BackupLog, new_backup_path, write_with_backup
@@ -29,7 +29,7 @@ from music_rename.models import (
 )
 from music_rename.origin import OriginJudge
 from music_rename.plan_csv import PlanRow
-from music_rename.sources.base import NameSource, SourceError
+from music_rename.sources.base import NameSource, SongVerifier, SourceError
 
 Progress = Callable[[str], None]
 
@@ -201,6 +201,33 @@ def resolve_entry(resolver: Resolver, entry: NameEntry) -> EntryResolution:
     return split_result
 
 
+def confirm_by_song(resolver: Resolver, entry: NameEntry, res: EntryResolution) -> EntryResolution:
+    """Raise a "medium" proposal to "high" when a library song is credited to it in the catalog.
+
+    The catalog's artist list can miss the songs we have (prolific artists, compilations,
+    collaborations), so look the song itself up: same title, same katakana credit, and an
+    English credit equal to the proposal.
+    """
+    source = resolver.source
+    limit = resolver.matching.verify_titles
+    if (
+        res.confidence != "medium"
+        or res.proposed is None
+        or limit <= 0
+        or not isinstance(source, SongVerifier)
+    ):
+        return res
+    for title in sorted(entry.titles)[:limit]:
+        try:
+            credits = source.credited_names(entry.original, title)
+        except SourceError as e:
+            return replace(res, notes=(*res.notes, f"song check failed: {e}"))
+        if any(_same_name(c, res.proposed) for c in credits):
+            note = f"confirmed by song: {title}"
+            return replace(res, confidence="high", notes=(*res.notes, note))
+    return res
+
+
 def judge_origin(judge: OriginJudge, entry: NameEntry, res: EntryResolution) -> OriginResult:
     results: list[OriginResult] = []
     for p in res.parts:
@@ -290,7 +317,7 @@ class Planner:
             elif has_japanese_script(entry.original):
                 p = excluded_proposal(entry, "contains kanji/hiragana")
             else:
-                res = resolve_entry(self.resolver, entry)
+                res = confirm_by_song(self.resolver, entry, resolve_entry(self.resolver, entry))
                 origin = judge_origin(self.judge, entry, res)
                 p = make_proposal(entry, res, origin, review=review)
             proposals.append(p)

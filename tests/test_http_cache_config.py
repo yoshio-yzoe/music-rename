@@ -186,6 +186,8 @@ fields = ["artist"]
 itunes_interval_sec = 5
 [matching]
 album_min = 2
+verify_titles = 0
+verify_country = "gb"
 [origin]
 extra_jp_genres = ["Visual Kei"]
 [exclude]
@@ -202,6 +204,8 @@ key_id = "FILEKEY"
     assert cfg.fields == ("artist",)
     assert cfg.rate_limit.itunes_interval_sec == 5.0
     assert cfg.matching.album_min == 2
+    assert cfg.matching.verify_titles == 0
+    assert cfg.matching.verify_country == "gb"
     assert cfg.extra_jp_genres == ("Visual Kei",)
     assert "スピッツ" in cfg.exclude_artists
     assert cfg.overrides["ジョーイ・バッドアス"] == "Joey Bada$$"
@@ -223,3 +227,9 @@ def test_broken_toml(tmp_path: Path) -> None:
     p.write_text("review = = true")
     with pytest.raises(ConfigError):
         load_config(p, env={})
+
+
+def test_verify_titles_must_be_non_negative() -> None:
+    with pytest.raises(ConfigError) as e:
+        config_from_mapping({"matching": {"verify_titles": -1}})
+    assert "verify_titles" in str(e.value)

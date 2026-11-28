@@ -59,7 +59,7 @@ Even with review off a CSV record and a backup are written, so `undo` always wor
 | `action` | `apply` or `skip` — edit this |
 | `original` | current value in the library (do not edit) |
 | `proposed` | new value — edit if you prefer another spelling |
-| `confidence` | `high` / `medium` / `low` / `none`: how well the catalog artist's albums and songs match your library |
+| `confidence` | `high` / `medium` / `low` / `none`: how well the catalog artist's albums and songs match your library. A `medium` name is raised to `high` when one of your songs is credited to exactly the proposed English name in the catalog (iTunes source only; adds about 6 seconds per song checked) |
 | `origin` | `jp` / `foreign` / `unknown` and `origin_reason`: why |
 | `fields`, `track_count`, `sample_albums`, `catalog_url`, `note` | context for your review |
 
