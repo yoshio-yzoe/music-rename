@@ -97,7 +97,7 @@ The key stays on your machine; the developer token is generated in memory.
 - **iCloud Music Library**: renamed Apple Music tracks kept their new names on the Mac
   and synced to iPhone in our tests, but Apple may change this behaviour.
 - Smart playlists that filter on an artist name will need to be updated by hand.
-- Only artist names are sent to the APIs; nothing else from your library leaves your Mac.
+- Only artist names are sent to the APIs, plus up to two song titles per `medium` name when confirming it by song (`verify_titles = 0` turns that off). Nothing else from your library leaves your Mac.
 
 ## Development
 
@@ -107,6 +107,10 @@ uv run ruff check && uv run ruff format --check && uv run mypy && uv run pytest
 MUSIC_RENAME_TEST_PID=<persistent id> uv run pytest -m music   # touches one real track
 uv run python scripts/smoke_live.py                            # checks the live APIs
 ```
+
+## Releasing
+
+Bump `version` in `pyproject.toml`, commit, then push a matching tag (`git tag v0.1.0 && git push origin v0.1.0`). The Release workflow tests, builds and publishes to PyPI via Trusted Publishing.
 
 ## License
 

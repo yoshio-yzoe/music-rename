@@ -93,7 +93,7 @@ music-rename undo ~/Library/Application\ Support/music-rename/backups/<ファイ
 - **iCloud ミュージックライブラリ**: Apple Music の曲を書き換えた場合も、作者の環境では Mac で保持され iPhone にも反映されました。
   ただし Apple 側の仕様で変わる可能性があります
 - アーティスト名を条件にしたスマートプレイリストは、手で条件を直す必要があります
-- API に送るのはアーティスト名だけです。ライブラリのそれ以外の情報は Mac の外に出ません
+- API に送るのはアーティスト名と、`medium` の名前を曲で確認するときの曲名（1 名あたり最大 2 曲。`verify_titles = 0` で送らない）だけです。ライブラリのそれ以外の情報は Mac の外に出ません
 
 ## 開発
 
@@ -103,6 +103,10 @@ uv run ruff check && uv run ruff format --check && uv run mypy && uv run pytest
 MUSIC_RENAME_TEST_PID=<persistent id> uv run pytest -m music   # 実際の 1 曲を一時的に書き換えるテスト
 uv run python scripts/smoke_live.py                            # 実際の API の形式確認
 ```
+
+## リリース
+
+`pyproject.toml` の `version` を上げてコミットし、同じ番号のタグを push します（`git tag v0.1.0 && git push origin v0.1.0`）。Release ワークフローがテスト・ビルドのあと Trusted Publishing で PyPI に公開します。
 
 ## ライセンス
 
