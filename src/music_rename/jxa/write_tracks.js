@@ -1,5 +1,5 @@
 // Applies field changes read from a JSON file (argv[0]).
-// Each change: {pid, field: "artist"|"albumArtist", old, new}.
+// Each change: {pid, field: "artist"|"albumArtist"|"name"|"album", old, new}.
 // A change is written only if the current value still equals `old` (optimistic lock).
 ObjC.import("Foundation");
 
@@ -10,6 +10,8 @@ function readFile(path) {
   }
   return s.js;
 }
+
+const FIELDS = new Set(["artist", "albumArtist", "name", "album"]);
 
 function run(argv) {
   const music = Application("Music");
@@ -36,16 +38,16 @@ function run(argv) {
         results.push({ status: "error", message: "library changed during write" });
         continue;
       }
-      const current = c.field === "artist" ? t.artist() : t.albumArtist();
+      if (!FIELDS.has(c.field)) {
+        results.push({ status: "error", message: "unknown field " + c.field });
+        continue;
+      }
+      const current = t[c.field]();
       if (current !== c.old) {
         results.push({ status: "conflict", message: "current value: " + current });
         continue;
       }
-      if (c.field === "artist") {
-        t.artist = c.new;
-      } else {
-        t.albumArtist = c.new;
-      }
+      t[c.field] = c.new;
       results.push({ status: "done", message: "" });
     } catch (e) {
       results.push({ status: "error", message: String(e) });

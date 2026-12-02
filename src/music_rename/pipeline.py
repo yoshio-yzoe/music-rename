@@ -13,7 +13,9 @@ from music_rename.katakana import has_japanese_script, has_katakana, normalize, 
 from music_rename.library import LibraryGateway
 from music_rename.matcher import score
 from music_rename.models import (
+    ARTIST_FIELDS,
     CONFIDENCE_ORDER,
+    TITLE_FIELDS,
     Action,
     Candidate,
     Change,
@@ -23,13 +25,15 @@ from music_rename.models import (
     OriginResult,
     Proposal,
     Resolution,
+    TitleProposal,
     TrackRef,
     WriteResult,
     min_confidence,
 )
 from music_rename.origin import OriginJudge
 from music_rename.plan_csv import PlanRow
-from music_rename.sources.base import NameSource, SongVerifier, SourceError
+from music_rename.sources.base import NameSource, SongVerifier, SourceError, TitleSource
+from music_rename.titles import TitlePlanner
 
 Progress = Callable[[str], None]
 
@@ -48,8 +52,9 @@ def collect_entries(tracks: Iterable[TrackRef], fields: Sequence[Field]) -> list
     """Group tracks by each unique katakana-containing field value."""
     acc: dict[str, dict[str, set[str]]] = {}
     ids: dict[str, list[str]] = {}
+    artist_fields = [f for f in fields if f in ARTIST_FIELDS]
     for t in tracks:
-        for f in fields:
+        for f in artist_fields:
             value = t.get(f)
             if not value or not has_katakana(value):
                 continue
@@ -326,6 +331,18 @@ class Planner:
             self.progress(f"[{i}/{total}] {entry.original} -> {arrow} ({status})")
         return proposals
 
+    def plan_titles(
+        self,
+        tracks: Sequence[TrackRef],
+        proposals: Sequence[Proposal],
+        fields: Sequence[Field],
+    ) -> list[TitleProposal]:
+        """Song/album titles of non-Japanese artists (needs a source with album lookups)."""
+        source = self.resolver.source
+        if not any(f in TITLE_FIELDS for f in fields) or not isinstance(source, TitleSource):
+            return []
+        return TitlePlanner(source, self.judge, self.progress).plan(tracks, proposals, fields)
+
 
 # ---------------------------------------------------------------- apply
 
@@ -343,14 +360,31 @@ class ApplySummary:
 def build_changes(
     rows: Sequence[PlanRow], tracks: Iterable[TrackRef], fields: Sequence[Field]
 ) -> list[Change]:
-    """Changes for every track whose field *currently* equals an approved row's original."""
-    approved = {r.original: r for r in rows if r.action == "apply" and r.proposed != r.original}
+    """Changes for every track whose field *currently* equals an approved row's original.
+
+    Song/album rows only touch tracks of their ``artist`` as it will be after this apply
+    (artist rows in the same plan are taken into account).
+    """
+    approved = [r for r in rows if r.action == "apply" and r.proposed != r.original]
+    artist_rows = {r.original: r for r in approved if not r.is_title}
+    title_rows = {(r.fields[0], r.original, r.artist): r for r in approved if r.is_title}
     changes: list[Change] = []
     for t in tracks:
+        new_artist = t.artist
         for f in fields:
-            row = approved.get(t.get(f))
+            if f in TITLE_FIELDS:
+                continue
+            row = artist_rows.get(t.get(f))
             if row is not None and f in row.fields:
                 changes.append(Change(t.persistent_id, f, row.original, row.proposed))
+                if f == "artist":
+                    new_artist = row.proposed
+        for f in fields:
+            if f not in TITLE_FIELDS:
+                continue
+            title_row = title_rows.get((f, t.get(f), new_artist))
+            if title_row is not None:
+                changes.append(Change(t.persistent_id, f, title_row.original, title_row.proposed))
     return changes
 
 
@@ -371,17 +405,32 @@ def apply_rows(
     return ApplySummary(changes, results, log.path)
 
 
-def proposals_to_rows(proposals: Sequence[Proposal]) -> list[PlanRow]:
-    return [
+def proposals_to_rows(
+    proposals: Sequence[Proposal], titles: Sequence[TitleProposal] = ()
+) -> list[PlanRow]:
+    rows = [
         PlanRow(
             line=i,
             action=p.action,
             original=p.entry.original,
             proposed=p.proposed or "",
-            fields=tuple(f for f in ("artist", "album_artist") if f in p.entry.fields),
+            fields=tuple(f for f in ARTIST_FIELDS if f in p.entry.fields),
         )
         for i, p in enumerate(proposals, start=2)
     ]
+    first = len(rows) + 2
+    rows += [
+        PlanRow(
+            line=first + i,
+            action=t.action,
+            original=t.original,
+            proposed=t.proposed or "",
+            fields=(t.target,),
+            artist=t.artist,
+        )
+        for i, t in enumerate(titles)
+    ]
+    return rows
 
 
 def uncertain_applied(proposals: Sequence[Proposal]) -> dict[Confidence, int]:

@@ -163,7 +163,7 @@ def test_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # G
     cfg = load_config(None, env={})
     assert cfg == Config()
     assert cfg.review is True
-    assert cfg.fields == ("artist", "album_artist")
+    assert cfg.fields == ("artist", "album_artist", "name", "album")
     assert cfg.source == "itunes"
 
 

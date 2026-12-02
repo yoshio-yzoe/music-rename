@@ -122,3 +122,50 @@ def test_alias_match_counts() -> None:
     }
     j, _ = make({"ザ ドリフターズ": mb_response(hit)})
     assert j.judge("ザ ドリフターズ", ["Pop"]).origin == "jp"
+
+
+def test_area_city_is_walked_up_to_the_country() -> None:  # O012: MSC (Shinjuku) is Japanese
+    j, f = make(
+        {
+            "MSC": mb_response(
+                {"name": "My Secret Circus", "score": 100, "aliases": [{"name": "MSC"}]},
+                {"name": "MSC", "score": 94, "area": {"id": "shinjuku", "type": "City"}},
+                {"name": "MSC", "score": 93, "country": "US"},
+            )
+        }
+    )
+    mb = j.musicbrainz
+    assert mb is not None
+    f.responses[mb.area_url("shinjuku")] = {
+        "type": "City",
+        "relations": [
+            {"type": "part of", "direction": "forward", "area": {"id": "x", "name": "District"}},
+            {"type": "part of", "direction": "backward", "area": {"id": "tokyo"}},
+        ],
+    }
+    f.responses[mb.area_url("tokyo")] = {
+        "type": "Subdivision",
+        "relations": [{"type": "part of", "direction": "backward", "area": {"id": "jp"}}],
+    }
+    f.responses[mb.area_url("jp")] = {"type": "Country", "iso-3166-1-codes": ["JP"]}
+    assert mb.area_country({"id": "shinjuku", "type": "City"}) == "JP"
+    assert j.confirmed_foreign("MSC", []).origin == "jp"
+
+
+def test_area_lookup_failure_is_unknown() -> None:
+    j, _ = make({"X": mb_response({"name": "X", "score": 100, "area": {"id": "nowhere"}})})
+    assert j.musicbrainz is not None
+    assert j.musicbrainz.lookup("X").country == "error"
+    assert j.confirmed_foreign("X", []).origin == "unknown"
+
+
+def test_strict_foreign_namesakes_stay_foreign() -> None:
+    j, _ = make(
+        {
+            "Rush": mb_response(
+                {"name": "Rush", "score": 100, "country": "CA"},
+                {"name": "Rush", "score": 95, "country": "GB"},
+            )
+        }
+    )
+    assert j.confirmed_foreign("Rush", ["Rock"]).origin == "foreign"

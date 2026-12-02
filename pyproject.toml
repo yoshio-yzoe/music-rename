@@ -1,7 +1,7 @@
 [project]
 name = "music-rename"
-version = "0.1.0"
-description = "Rename katakana artist names of non-Japanese artists in the macOS Music app to their original (English) names."
+version = "0.2.0"
+description = "Rename katakana artist names (and Japanese song/album titles) of non-Japanese artists in the macOS Music app to their original English names."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

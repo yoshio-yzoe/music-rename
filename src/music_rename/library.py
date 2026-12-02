@@ -14,7 +14,7 @@ from typing import Protocol, cast
 from music_rename.models import Change, TrackRef, WriteResult, WriteStatus
 
 CHUNK_SIZE = 200
-_JXA_FIELD = {"artist": "artist", "album_artist": "albumArtist"}
+_JXA_FIELD = {"artist": "artist", "album_artist": "albumArtist", "name": "name", "album": "album"}
 
 
 class LibraryError(Exception):

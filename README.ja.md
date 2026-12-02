@@ -5,6 +5,7 @@
 macOS の「ミュージック」アプリで、**海外アーティストのカタカナ表記** を英語表記に一括で直すツールです
 （例: `マドンナ` → `Madonna`、`エルトン・ジョン & キキ・ディー` → `Elton John & Kiki Dee`）。
 日本のアーティスト（`スピッツ`、`ヨルシカ` など）はそのままにします。
+海外アーティストの**曲名・アルバム名**が邦題になっているものも、カタログの英語表記に戻します（例: Tom Waits の `地獄に落ちた男の歌` → `Down, Down, Down`）。
 
 - アカウント不要。英語名は公開されている **iTunes Search API** から取得します
 - Apple Developer Program に入っている人は **Apple Music API（MusicKit）** も使えます（任意）
@@ -61,7 +62,9 @@ music-rename undo ~/Library/Application\ Support/music-rename/backups/<ファイ
 | `proposed` | 変更後の値。別の表記にしたければ編集します |
 | `confidence` | `high` / `medium` / `low` / `none`。カタログ側の作品とライブラリの作品がどれだけ一致したか。`medium` の名前は、手元の曲がカタログで提案どおりの英語名でクレジットされていれば `high` に上がる（iTunes のみ。確認 1 曲あたり約 6 秒） |
 | `origin` | `jp` / `foreign` / `unknown`。理由は `origin_reason` |
-| `fields`, `track_count`, `sample_albums`, `catalog_url`, `note` | 確認用の情報 |
+| `fields` | アーティスト名の行は `artist;album_artist`、曲名の行は `name`、アルバム名の行は `album` |
+| `artist` | 曲名・アルバム名の行だけ。どのアーティスト（適用後の名前）の曲を変えるか |
+| `track_count`, `sample_albums`, `catalog_url`, `note` | 確認用の情報 |
 
 ## 判定のしくみ
 
@@ -71,6 +74,10 @@ music-rename undo ~/Library/Application\ Support/music-rename/backups/<ファイ
 3. **日本人かどうか**: 漢字・ひらがなを含む名前は日本人とみなします。それ以外は MusicBrainz（出身国 `JP`）と
    日本系ジャンル（J-Pop、アニメ など）で推定します。Apple のカタログには出身国の項目がないため、
    MusicKit を使ってもこの部分の精度は変わりません
+4. **曲名・アルバム名**: MusicBrainz で海外の国と確認できたアーティスト（日本系ジャンルでなく、`[exclude]` にない）だけが対象です。
+   英語名の日本人アーティストの邦題は変わりません。アルバムを日本と英語（`verify_country`）のストアで引き、
+   曲をカタログの ID で対応づけるので、似ていない邦題でも正しく対応します。推測はせず、英語のストアに無いアルバムは
+   そのままです。iTunes のときだけ動きます。初回はアルバム 1 枚あたり約 9 秒です
 
 ## 設定
 
@@ -93,7 +100,7 @@ music-rename undo ~/Library/Application\ Support/music-rename/backups/<ファイ
 - **iCloud ミュージックライブラリ**: Apple Music の曲を書き換えた場合も、作者の環境では Mac で保持され iPhone にも反映されました。
   ただし Apple 側の仕様で変わる可能性があります
 - アーティスト名を条件にしたスマートプレイリストは、手で条件を直す必要があります
-- API に送るのはアーティスト名と、`medium` の名前を曲で確認するときの曲名（1 名あたり最大 2 曲。`verify_titles = 0` で送らない）だけです。ライブラリのそれ以外の情報は Mac の外に出ません
+- API に送るのは、アーティスト名、邦題のある海外アーティストのアルバム名（`fields` から `name` と `album` を外すと送らない）、`medium` の名前を曲で確認するときの曲名（1 名あたり最大 2 曲。`verify_titles = 0` で送らない）だけです。ライブラリのそれ以外の情報は Mac の外に出ません
 
 ## 開発
 

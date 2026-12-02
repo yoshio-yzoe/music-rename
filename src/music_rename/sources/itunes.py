@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from music_rename.http import Fetcher, HttpError, build_url
 from music_rename.katakana import normalize
 from music_rename.matcher import normalize_title
-from music_rename.models import Candidate, CatalogTitles
+from music_rename.models import AlbumTitles, Candidate, CatalogTitles
 from music_rename.sources.base import SourceError
 
 SEARCH_URL = "https://itunes.apple.com/search"
@@ -23,6 +23,11 @@ def _records(data: object) -> list[dict[str, object]]:
         msg = "unexpected iTunes response: no results"
         raise SourceError(msg)
     return [r for r in results if isinstance(r, dict)]
+
+
+def exact_key(value: str) -> str:
+    """Strict comparison key for album/artist/song names: brackets and suffixes are kept."""
+    return " ".join(normalize(value).casefold().split())
 
 
 def _str(record: dict[str, object], key: str) -> str | None:
@@ -43,6 +48,8 @@ class ITunesSource:
     verify_country: str = "us"
     song_limit: int = 25
     max_verify_tracks: int = 10
+    album_limit: int = 25
+    album_track_limit: int = 200
     name: str = "itunes"
 
     def search_url(self, katakana_name: str) -> str:
@@ -82,6 +89,28 @@ class ITunesSource:
 
     def track_lookup_url(self, track_ids: list[str]) -> str:
         return build_url(LOOKUP_URL, {"id": ",".join(track_ids), "country": self.verify_country})
+
+    def album_search_url(self, artist: str, album: str) -> str:
+        return build_url(
+            SEARCH_URL,
+            {
+                "term": f"{album} {artist}",
+                "country": self.country,
+                "entity": "album",
+                "limit": self.album_limit,
+            },
+        )
+
+    def album_lookup_url(self, collection_id: str, country: str) -> str:
+        return build_url(
+            LOOKUP_URL,
+            {
+                "id": collection_id,
+                "entity": "song",
+                "country": country,
+                "limit": self.album_track_limit,
+            },
+        )
 
     def _get(self, url: str) -> list[dict[str, object]]:
         try:
@@ -144,3 +173,47 @@ class ITunesSource:
             if name and name not in names:
                 names.append(name)
         return names
+
+    def _album(self, collection_id: str, country: str) -> tuple[dict[str, object], dict[str, str]]:
+        """(collection record, trackId -> trackName) of one album in one storefront."""
+        collection: dict[str, object] = {}
+        tracks: dict[str, str] = {}
+        for r in self._get(self.album_lookup_url(collection_id, country)):
+            if r.get("wrapperType") == "collection":
+                collection = r
+            elif r.get("wrapperType") == "track":
+                track_id = _str(r, "trackId")
+                title = _str(r, "trackName")
+                if track_id and title:
+                    tracks[track_id] = title
+        return collection, tracks
+
+    def album_titles(self, artist: str, album: str) -> AlbumTitles | None:
+        want_album = exact_key(album)
+        want_artist = exact_key(artist)
+        tried: set[str] = set()
+        for r in self._get(self.album_search_url(artist, album)):
+            collection_id = _str(r, "collectionId")
+            if (
+                not collection_id
+                or collection_id in tried
+                or exact_key(_str(r, "collectionName") or "") != want_album
+            ):
+                continue
+            tried.add(collection_id)
+            english, english_tracks = self._album(collection_id, self.verify_country)
+            if exact_key(_str(english, "artistName") or "") != want_artist:
+                continue  # not in the English store, or another artist's album of that name
+            local, local_tracks = self._album(collection_id, self.country)
+            titles = {
+                local_tracks[tid]: english_tracks[tid]
+                for tid in local_tracks.keys() & english_tracks.keys()
+            }
+            return AlbumTitles(
+                local_album=_str(local, "collectionName") or album,
+                english_album=_str(english, "collectionName") or "",
+                english_artist=_str(english, "artistName") or "",
+                tracks=titles,
+                url=_str(english, "collectionViewUrl") or "",
+            )
+        return None

@@ -307,3 +307,80 @@ def test_throughput_50k_tracks() -> None:  # F001
     entries = collect_entries(tracks, ("artist", "album_artist"))
     assert len(entries) == 2000
     assert time.perf_counter() - t < 5
+
+
+def tom_waits_http() -> FakeFetcher:
+    """トム・ウェイツ resolves to Tom Waits (US); Swordfishtrombones exists in jp and us stores."""
+    f = FakeFetcher(default={"resultCount": 0, "results": [], "artists": []})
+    src, mb = ITunesSource(f), MusicBrainzClient(f)
+    f.responses[src.search_url("トム・ウェイツ")] = {
+        "results": [{"artistName": "Tom Waits", "artistId": 1, "primaryGenreName": "Rock"}]
+    }
+    f.responses[src.lookup_url("1")] = {
+        "results": [{"wrapperType": "track", "collectionName": "雨の犬", "trackName": "x"}]
+    }
+    f.responses[mb.query_url("Tom Waits")] = {
+        "artists": [{"name": "Tom Waits", "score": 100, "country": "US"}]
+    }
+    f.responses[mb.query_url("日本のバンド")] = {
+        "artists": [{"name": "日本のバンド", "score": 100, "country": "JP"}]
+    }
+    f.responses[src.album_search_url("Tom Waits", "雨の犬")] = {
+        "results": [{"collectionId": 7, "collectionName": "雨の犬"}]
+    }
+
+    def album(country: str, name: str, artist: str, songs: list[str]) -> None:
+        f.responses[src.album_lookup_url("7", country)] = {
+            "results": [
+                {"wrapperType": "collection", "collectionName": name, "artistName": artist},
+                *[
+                    {"wrapperType": "track", "trackId": i, "trackName": s}
+                    for i, s in enumerate(songs)
+                ],
+            ]
+        }
+
+    album("jp", "雨の犬", "トム・ウェイツ", ["アンダーグラウンド", "地獄に落ちた男の歌", "Time"])
+    album("us", "Rain Dogs", "Tom Waits", ["Underground", "Down, Down, Down", "Time"])
+    return f
+
+
+def test_scenario8_song_and_album_titles(env: Path) -> None:
+    lib = FakeLibrary(
+        [
+            track(
+                "W1", "トム・ウェイツ", "トム・ウェイツ", name="アンダーグラウンド", album="雨の犬"
+            ),
+            track(
+                "W2", "トム・ウェイツ", "トム・ウェイツ", name="地獄に落ちた男の歌", album="雨の犬"
+            ),
+            track("W3", "トム・ウェイツ", "トム・ウェイツ", name="Time", album="雨の犬"),
+            track("J1", "日本のバンド", "日本のバンド", name="アンダーグラウンド", album="地下"),
+        ]
+    )
+    before = {t.persistent_id: t for t in lib.tracks}
+    f = tom_waits_http()
+    plan = env / "plan.csv"
+    code, out, _ = run(["plan", "-o", str(plan)], lib, f)
+    assert code == 0
+    rows = {(r.fields, r.original, r.artist): r for r in read_plan(plan)}
+    assert rows[(("name",), "アンダーグラウンド", "Tom Waits")].proposed == "Underground"
+    assert rows[(("album",), "雨の犬", "Tom Waits")].proposed == "Rain Dogs"
+    assert all(r.artist != "日本のバンド" for r in rows.values())
+
+    code, out, _ = run(["apply", str(plan)], lib, f)
+    assert code == 0
+    t = {x.persistent_id: x for x in lib.tracks}
+    assert (t["W1"].artist, t["W1"].name, t["W1"].album) == (
+        "Tom Waits",
+        "Underground",
+        "Rain Dogs",
+    )
+    assert t["W2"].name == "Down, Down, Down"
+    assert t["W3"].name == "Time"
+    assert t["J1"] == before["J1"]  # same Japanese title, Japanese band: untouched
+
+    backup = next(line for line in out.splitlines() if line.startswith("Backup: "))[8:]
+    code, out, _ = run(["undo", backup], lib, f)
+    assert code == 0
+    assert {x.persistent_id: x for x in lib.tracks} == before

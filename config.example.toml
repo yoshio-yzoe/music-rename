@@ -5,8 +5,8 @@
 # false: `run` renames right away (Japanese-looking names are still left alone).
 review = true
 
-# Which fields to rename.
-fields = ["artist", "album_artist"]
+# Which fields to rename: artist names, and song ("name") / album titles of non-Japanese artists.
+fields = ["artist", "album_artist", "name", "album"]
 
 # "itunes" (no account needed) or "musickit" (Apple Developer Program key needed).
 source = "itunes"

@@ -5,8 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-Field = Literal["artist", "album_artist"]
-ALL_FIELDS: tuple[Field, ...] = ("artist", "album_artist")
+Field = Literal["artist", "album_artist", "name", "album"]
+ARTIST_FIELDS: tuple[Field, ...] = ("artist", "album_artist")
+TITLE_FIELDS: tuple[Field, ...] = ("name", "album")
+ALL_FIELDS: tuple[Field, ...] = (*ARTIST_FIELDS, *TITLE_FIELDS)
 
 Origin = Literal["jp", "foreign", "unknown"]
 Confidence = Literal["high", "medium", "low", "none"]
@@ -36,7 +38,8 @@ class TrackRef:
     genre: str
 
     def get(self, field_name: Field) -> str:
-        return self.artist if field_name == "artist" else self.album_artist
+        value: str = getattr(self, field_name)
+        return value
 
 
 @dataclass(frozen=True)
@@ -68,6 +71,20 @@ class CatalogTitles:
 
     albums: frozenset[str]
     titles: frozenset[str]
+
+
+@dataclass(frozen=True)
+class AlbumTitles:
+    """One catalog album seen from the local (jp) and the English storefront.
+
+    ``tracks`` maps each local song title to the English title of the same track (trackId).
+    """
+
+    local_album: str
+    english_album: str
+    english_artist: str
+    tracks: dict[str, str]
+    url: str = ""
 
 
 @dataclass(frozen=True)
@@ -114,3 +131,20 @@ class WriteResult:
     change: Change
     status: WriteStatus
     message: str = ""
+
+
+@dataclass(frozen=True)
+class TitleProposal:
+    """A song-title or album-title change, scoped to one artist (as it will be after apply)."""
+
+    target: Field  # "name" or "album"
+    original: str
+    proposed: str | None
+    artist: str
+    albums: tuple[str, ...]
+    track_count: int
+    confidence: Confidence
+    origin_reason: str
+    action: Action
+    catalog_url: str = ""
+    notes: tuple[str, ...] = field(default_factory=tuple)

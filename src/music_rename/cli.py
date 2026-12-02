@@ -31,7 +31,7 @@ from music_rename.config import (
 )
 from music_rename.http import HttpFetcher, RateLimiter
 from music_rename.library import LibraryError, LibraryGateway, OsascriptLibrary
-from music_rename.models import Field
+from music_rename.models import ALL_FIELDS, Field, Proposal, TitleProposal
 from music_rename.origin import MusicBrainzClient, OriginJudge
 from music_rename.pipeline import (
     ApplySummary,
@@ -100,14 +100,25 @@ class App:
         self.say(f"\n{len(entries)} name(s) contain katakana.")
         return EXIT_OK
 
-    def plan(self, cfg: Config, refresh: bool, out_path: Path) -> int:
+    def _propose(
+        self, cfg: Config, refresh: bool, *, review: bool
+    ) -> tuple[list[Proposal], list[TitleProposal]]:
         planner = self.planner_factory(cfg, refresh, self.progress)
-        entries = collect_entries(self.library.read_tracks(), cfg.fields)
+        tracks = self.library.read_tracks()
+        entries = collect_entries(tracks, cfg.fields)
         self.progress(f"{len(entries)} name(s) to look up (cached results are reused).")
-        result = planner.plan(entries, review=True)
-        write_plan(out_path, result)
-        n_apply = sum(1 for p in result if p.action == "apply")
-        self.say(f"Wrote {out_path} ({len(result)} rows, {n_apply} marked apply).")
+        proposals = planner.plan(entries, review=review)
+        titles = planner.plan_titles(tracks, proposals, cfg.fields)
+        if titles:
+            self.progress(f"{len(titles)} song/album title(s) proposed.")
+        return proposals, titles
+
+    def plan(self, cfg: Config, refresh: bool, out_path: Path) -> int:
+        result, titles = self._propose(cfg, refresh, review=True)
+        write_plan(out_path, result, titles)
+        actions = [p.action for p in result] + [t.action for t in titles]
+        n_apply = actions.count("apply")
+        self.say(f"Wrote {out_path} ({len(actions)} rows, {n_apply} marked apply).")
         self.say("Review the 'action' and 'proposed' columns, then run:")
         self.say(f"  music-rename apply {out_path} --dry-run")
         self.say(f"  music-rename apply {out_path}")
@@ -146,13 +157,10 @@ class App:
         return EXIT_OK
 
     def run_no_review(self, cfg: Config, refresh: bool, out_path: Path, *, dry_run: bool) -> int:
-        planner = self.planner_factory(cfg, refresh, self.progress)
-        entries = collect_entries(self.library.read_tracks(), cfg.fields)
-        self.progress(f"{len(entries)} name(s) to look up (cached results are reused).")
-        proposals = planner.plan(entries, review=False)
-        write_plan(out_path, proposals)
+        proposals, titles = self._propose(cfg, refresh, review=False)
+        write_plan(out_path, proposals, titles)
         self.say(f"Plan record: {out_path}")
-        rows = proposals_to_rows(proposals)
+        rows = proposals_to_rows(proposals, titles)
         summary = apply_rows(self.library, rows, cfg.fields, cfg.backup_dir, dry_run=dry_run)
         self.report_apply(summary, dry_run=dry_run)
         uncertain = uncertain_applied(proposals)
@@ -176,8 +184,8 @@ class App:
         tracks = self.library.read_tracks()
         current: dict[tuple[str, Field], str] = {}
         for t in tracks:
-            current[(t.persistent_id, "artist")] = t.artist
-            current[(t.persistent_id, "album_artist")] = t.album_artist
+            for f in ALL_FIELDS:
+                current[(t.persistent_id, f)] = t.get(f)
         plan = plan_undo(contents, current)
         for lc in plan.modified_since:
             c = lc.change

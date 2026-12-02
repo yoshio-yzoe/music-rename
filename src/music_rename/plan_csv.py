@@ -9,7 +9,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from music_rename.models import ALL_FIELDS, Action, Field, Proposal
+from music_rename.models import (
+    ALL_FIELDS,
+    ARTIST_FIELDS,
+    TITLE_FIELDS,
+    Action,
+    Field,
+    Proposal,
+    TitleProposal,
+)
 
 COLUMNS = (
     "action",
@@ -20,6 +28,7 @@ COLUMNS = (
     "origin_reason",
     "source",
     "fields",
+    "artist",
     "track_count",
     "sample_albums",
     "catalog_url",
@@ -43,9 +52,14 @@ class PlanRow:
     original: str
     proposed: str
     fields: tuple[Field, ...]
+    artist: str = ""  # name/album rows: the artist (after apply) whose tracks are changed
+
+    @property
+    def is_title(self) -> bool:
+        return any(f in TITLE_FIELDS for f in self.fields)
 
 
-def _notes(p: Proposal) -> str:
+def _notes(p: Proposal | TitleProposal) -> str:
     notes = list(p.notes)
     if p.proposed and p.proposed.startswith(FORMULA_PREFIXES):
         notes.append("value starts with a formula character; check it was not changed by Excel")
@@ -62,6 +76,7 @@ def proposal_row(p: Proposal) -> dict[str, str]:
         "origin_reason": p.origin_reason,
         "source": p.source or "",
         "fields": ";".join(f for f in ALL_FIELDS if f in p.entry.fields),
+        "artist": "",
         "track_count": str(len(p.entry.track_ids)),
         "sample_albums": " | ".join(sorted(p.entry.albums)[:SAMPLE_ALBUMS]),
         "catalog_url": p.catalog_url,
@@ -69,21 +84,47 @@ def proposal_row(p: Proposal) -> dict[str, str]:
     }
 
 
-def write_plan(path: Path, proposals: Iterable[Proposal]) -> None:
+def title_row(p: TitleProposal) -> dict[str, str]:
+    return {
+        "action": p.action,
+        "original": p.original,
+        "proposed": p.proposed or "",
+        "confidence": p.confidence,
+        "origin": "foreign",
+        "origin_reason": p.origin_reason,
+        "source": "itunes",
+        "fields": p.target,
+        "artist": p.artist,
+        "track_count": str(p.track_count),
+        "sample_albums": " | ".join(p.albums[:SAMPLE_ALBUMS]),
+        "catalog_url": p.catalog_url,
+        "note": _notes(p),
+    }
+
+
+def write_plan(
+    path: Path, proposals: Iterable[Proposal], titles: Iterable[TitleProposal] = ()
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=COLUMNS)
         w.writeheader()
         for p in proposals:
             w.writerow(proposal_row(p))
+        for t in titles:
+            w.writerow(title_row(t))
 
 
 def _parse_fields(raw: str) -> tuple[Field, ...] | None:
+    """Artist rows may list artist/album_artist (empty = both); title rows exactly one field."""
     parts = [p.strip() for p in raw.replace(",", ";").split(";") if p.strip()]
     if not parts:
-        return ALL_FIELDS
-    if all(p in ALL_FIELDS for p in parts):
+        return ARTIST_FIELDS
+    if all(p in ARTIST_FIELDS for p in parts):
         return tuple(cast("Field", p) for p in parts)
+    for f in TITLE_FIELDS:
+        if parts == [f]:
+            return (f,)
     return None
 
 
@@ -100,7 +141,7 @@ def parse_plan(text: str) -> list[PlanRow]:
 
     problems: list[str] = []
     rows: list[PlanRow] = []
-    seen: dict[str, int] = {}
+    seen: dict[tuple[str, ...], int] = {}
     for raw in reader:
         line = reader.line_num
         action = (raw.get("action") or "").strip().lower()
@@ -112,18 +153,24 @@ def parse_plan(text: str) -> list[PlanRow]:
         if not original:
             problems.append(f"line {line}: original is empty")
             continue
-        if original in seen:
-            problems.append(f"line {line}: duplicate original (also on line {seen[original]})")
-            continue
-        seen[original] = line
-        if action == "apply" and not proposed.strip():
-            problems.append(f"line {line}: action is apply but proposed is empty")
-            continue
         fields = _parse_fields(raw.get("fields") or "")
         if fields is None:
             problems.append(f"line {line}: unknown value in fields ({raw.get('fields')!r})")
             continue
-        rows.append(PlanRow(line, cast("Action", action), original, proposed, fields))
+        artist = raw.get("artist") or ""  # kept verbatim: compared exactly with the library
+        row = PlanRow(line, cast("Action", action), original, proposed, fields, artist)
+        if row.is_title and not artist.strip():
+            problems.append(f"line {line}: artist is empty for a {fields[0]} row")
+            continue
+        key = (fields[0], original, artist) if row.is_title else ("artist", original)
+        if key in seen:
+            problems.append(f"line {line}: duplicate row (also on line {seen[key]})")
+            continue
+        seen[key] = line
+        if action == "apply" and not proposed.strip():
+            problems.append(f"line {line}: action is apply but proposed is empty")
+            continue
+        rows.append(row)
     if problems:
         raise PlanError(problems)
     return rows

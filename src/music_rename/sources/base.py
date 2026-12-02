@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from music_rename.models import Candidate, CatalogTitles
+from music_rename.models import AlbumTitles, Candidate, CatalogTitles
 
 
 class SourceError(Exception):
@@ -36,5 +36,17 @@ class SongVerifier(Protocol):
 
         Only songs whose title and local (katakana) credit both match the library are used.
         An empty list means "not found"; failures raise :class:`SourceError`.
+        """
+        ...
+
+
+@runtime_checkable
+class TitleSource(Protocol):
+    """Optional capability: English song/album titles of a catalog album."""
+
+    def album_titles(self, artist: str, album: str) -> AlbumTitles | None:
+        """The catalog album named ``album`` by ``artist`` (English name), or None.
+
+        Raises :class:`SourceError` on network or parse failures.
         """
         ...

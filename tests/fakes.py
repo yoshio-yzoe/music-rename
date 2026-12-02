@@ -55,15 +55,14 @@ class FakeLibrary:
             if t.get(c.field) != c.old:
                 results.append(WriteResult(c, "conflict", f"current value: {t.get(c.field)}"))
                 continue
-            self.tracks[i] = (
-                replace(t, artist=c.new) if c.field == "artist" else replace(t, album_artist=c.new)
-            )
+            self.tracks[i] = replace(t, **{c.field: c.new})
             results.append(WriteResult(c, "done"))
         return results
 
     def value(self, pid: str, field_name: str) -> str:
         t = next(t for t in self.tracks if t.persistent_id == pid)
-        return t.artist if field_name == "artist" else t.album_artist
+        value: str = getattr(t, field_name)
+        return value
 
 
 @dataclass

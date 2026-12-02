@@ -5,6 +5,8 @@
 Rename **katakana artist names of non-Japanese artists** in the macOS Music app
 (e.g. `マドンナ` → `Madonna`, `エルトン・ジョン & キキ・ディー` → `Elton John & Kiki Dee`)
 while leaving Japanese artists (`スピッツ`, `ヨルシカ`, ...) untouched.
+Japanese **song and album titles** of non-Japanese artists are put back to the catalog's
+English titles as well (e.g. Tom Waits `地獄に落ちた男の歌` → `Down, Down, Down`).
 
 - Works without any account: English names come from the public **iTunes Search API**.
 - Optional **Apple Music API (MusicKit)** support if you are in the Apple Developer Program.
@@ -61,7 +63,9 @@ Even with review off a CSV record and a backup are written, so `undo` always wor
 | `proposed` | new value — edit if you prefer another spelling |
 | `confidence` | `high` / `medium` / `low` / `none`: how well the catalog artist's albums and songs match your library. A `medium` name is raised to `high` when one of your songs is credited to exactly the proposed English name in the catalog (iTunes source only; adds about 6 seconds per song checked) |
 | `origin` | `jp` / `foreign` / `unknown` and `origin_reason`: why |
-| `fields`, `track_count`, `sample_albums`, `catalog_url`, `note` | context for your review |
+| `fields` | `artist;album_artist` for artist rows, `name` (song title) or `album` for title rows |
+| `artist` | title rows only: the artist (after this apply) whose tracks are changed |
+| `track_count`, `sample_albums`, `catalog_url`, `note` | context for your review |
 
 ## How it decides
 
@@ -73,6 +77,12 @@ Even with review off a CSV record and a backup are written, so `undo` always wor
 3. **Japanese or not**: names with kanji/hiragana are Japanese. Otherwise MusicBrainz
    (country `JP`) and Japanese genres (J-Pop, Anime, ...) are used. Apple's catalog has
    no "country" field, so MusicKit does not improve this part.
+4. **Song and album titles**: only for artists that MusicBrainz places outside Japan
+   (no Japanese genre, not in `[exclude]`), so English-named Japanese acts keep their
+   Japanese titles. The album is looked up in the Japanese and the English (`verify_country`)
+   storefronts and each track is matched by its catalog ID, so translated titles that look
+   nothing alike still match. Nothing is guessed: albums missing from the English store are
+   left as they are. Needs the iTunes source; about 9 seconds per album the first time.
 
 ## Configuration
 
@@ -97,7 +107,7 @@ The key stays on your machine; the developer token is generated in memory.
 - **iCloud Music Library**: renamed Apple Music tracks kept their new names on the Mac
   and synced to iPhone in our tests, but Apple may change this behaviour.
 - Smart playlists that filter on an artist name will need to be updated by hand.
-- Only artist names are sent to the APIs, plus up to two song titles per `medium` name when confirming it by song (`verify_titles = 0` turns that off). Nothing else from your library leaves your Mac.
+- Sent to the APIs: artist names; album names of non-Japanese artists whose titles are Japanese (drop `name` and `album` from `fields` to turn that off); up to two song titles per `medium` name when confirming it by song (`verify_titles = 0` turns that off). Nothing else from your library leaves your Mac.
 
 ## Development
 
