@@ -61,7 +61,7 @@ Even with review off a CSV record and a backup are written, so `undo` always wor
 | `action` | `apply` or `skip` — edit this |
 | `original` | current value in the library (do not edit) |
 | `proposed` | new value — edit if you prefer another spelling |
-| `confidence` | `high` / `medium` / `low` / `none`: how well the catalog artist's albums and songs match your library. A `medium` name is raised to `high` when one of your songs is credited to exactly the proposed English name in the catalog (iTunes source only; adds about 6 seconds per song checked) |
+| `confidence` | `high` / `medium` / `low` / `none`: how well the catalog artist's albums and songs match your library. A `medium` name is raised to `high` when one of your songs is credited to exactly the proposed English name in the catalog; a collaboration with no good match takes the English credit of one of your songs (`ルイ・アームストロング&オールスターズ` → `Louis Armstrong and His All Stars`). iTunes source only; adds about 6 seconds per song checked |
 | `origin` | `jp` / `foreign` / `unknown` and `origin_reason`: why |
 | `fields` | `artist;album_artist` for artist rows, `name` (song title) or `album` for title rows |
 | `artist` | title rows only: the artist (after this apply) whose tracks are changed |
@@ -79,10 +79,14 @@ Even with review off a CSV record and a backup are written, so `undo` always wor
    no "country" field, so MusicKit does not improve this part.
 4. **Song and album titles**: only for artists that MusicBrainz places outside Japan
    (no Japanese genre, not in `[exclude]`), so English-named Japanese acts keep their
-   Japanese titles. The album is looked up in the Japanese and the English (`verify_country`)
-   storefronts and each track is matched by its catalog ID, so translated titles that look
-   nothing alike still match. Nothing is guessed: albums missing from the English store are
-   left as they are. Needs the iTunes source; about 9 seconds per album the first time.
+   Japanese titles. The album is found by its name or, when the store lists it under
+   another name, through its songs (`ポーギーとベス` is sold as `Porgy and Bess`). It is then
+   looked up in the Japanese and the English (`verify_country`) storefronts, or the artist's
+   home storefront (from MusicBrainz) when the English one does not sell it, and each track
+   is matched by its catalog ID, so translated titles that look nothing alike still match.
+   Nothing is guessed: albums missing from those stores are left as they are, and rows that
+   look like romaji or only romanize a Japanese name in brackets (`feat. 太華`) are set to
+   `skip`. Needs the iTunes source; about 9 seconds per album the first time.
 
 ## Configuration
 

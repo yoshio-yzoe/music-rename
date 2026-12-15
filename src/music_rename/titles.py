@@ -44,6 +44,21 @@ def looks_romanized(text: str) -> bool:
     return any(len(w) >= ROMAJI_MIN_LONG_WORD for w in words)
 
 
+_BRACKETED = re.compile(r"[\(\[（【〔][^\)\]）】〕]*[\)\]）】〕]")
+
+
+def only_bracketed_name_changes(original: str, proposed: str) -> bool:
+    """True when the Japanese text sits only in brackets ("Skit (feat. 太華)" -> "(feat. Taika)").
+
+    That is a Japanese collaborator's name being romanized, not a title translated,
+    and a hint that the act itself may be Japanese.
+    """
+    outside = _BRACKETED.sub("", original)
+    return not is_japanese(outside) and exact_key(outside) == exact_key(
+        _BRACKETED.sub("", proposed)
+    )
+
+
 def is_japanese(value: str) -> bool:
     return has_katakana(value) or has_japanese_script(value)
 
@@ -108,12 +123,17 @@ class _Acc:
         for (target, original), names in sorted(self.english.items()):
             key = (target, original)
             conflict = len(names) > 1
-            romaji = not conflict and looks_romanized(next(iter(names)))
+            english = next(iter(names))
+            romaji = not conflict and looks_romanized(english)
+            name_only = not conflict and only_bracketed_name_changes(original, english)
             notes: tuple[str, ...] = ()
             if conflict:
                 notes = (f"different English titles: {' / '.join(sorted(names))}",)
             elif romaji:
                 notes = ("looks like romanized Japanese; check before applying",)
+            elif name_only:
+                notes = ("only a Japanese name in brackets changes; check before applying",)
+            doubtful = romaji or name_only
             out.append(
                 TitleProposal(
                     target=target,
@@ -122,9 +142,9 @@ class _Acc:
                     artist=self.artist,
                     albums=tuple(sorted(self.albums[key])),
                     track_count=self.count[key],
-                    confidence="none" if conflict else "low" if romaji else "high",
+                    confidence="none" if conflict else "low" if doubtful else "high",
                     origin_reason=self.reason,
-                    action="skip" if conflict or romaji else "apply",
+                    action="skip" if conflict or doubtful else "apply",
                     catalog_url=" ".join(sorted(self.urls.get(key, set()))),
                     notes=notes,
                 )
@@ -177,11 +197,14 @@ class TitlePlanner:
                 self.progress(f"[{i}/{total}] {artist}: skipped ({origin.reason})")
                 continue
             acc = _Acc(artist, origin.reason, {}, {}, {}, {})
+            countries = (origin.country,) if origin.country else ()
             by_album: dict[str, list[TrackRef]] = defaultdict(list)
             for t in artist_tracks:
                 by_album[t.album].append(t)
             for album_name, album_tracks in sorted(by_album.items()):
-                status = self._album(acc, artist, album_name, album_tracks, fields)
+                status = self._album(
+                    acc, artist, album_name, album_tracks, fields, countries=countries
+                )
                 self.progress(f"[{i}/{total}] {artist} / {album_name or '(no album)'}: {status}")
             if acc.romanized_share() >= ROMAJI_ARTIST_RATIO:
                 # A Japanese act sharing its name with a foreign one: its "English" titles
@@ -198,14 +221,16 @@ class TitlePlanner:
         album_name: str,
         tracks: Sequence[TrackRef],
         fields: Sequence[Field],
+        *,
+        countries: Sequence[str] = (),
     ) -> str:
         if not album_name.strip():
             return "no album name"
         try:
-            album = self.source.album_titles(artist, album_name)
+            album = self.source.album_titles(artist, album_name, countries)
         except SourceError as e:
             return f"lookup failed: {e}"
         if album is None:
-            return "album not found in the English catalog"
+            return "album not found in the catalog"
         matched = _album_changes(acc, tracks, album, fields)
         return f"{matched} of {len(tracks)} title(s) found"

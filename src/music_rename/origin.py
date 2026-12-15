@@ -54,6 +54,7 @@ def _escape_lucene(value: str) -> str:
 class MbLookup:
     country: MbCountry
     detail: str
+    code: str | None = None  # ISO country code of the matched artist
 
 
 @dataclass
@@ -148,7 +149,7 @@ class MusicBrainzClient:
             if code is None:
                 continue
             label = f"MusicBrainz: {artist.get('name')} ({code})"
-            result = MbLookup("jp" if code == "JP" else "foreign", label)
+            result = MbLookup("jp" if code == "JP" else "foreign", label, code)
             if not strict:
                 return result
             found.append(result)
@@ -221,7 +222,7 @@ class OriginJudge:
         if whole.country == "jp":
             return OriginResult("jp", whole.detail)
         if whole.country == "foreign":
-            return OriginResult("foreign", whole.detail)
+            return OriginResult("foreign", whole.detail, whole.code)
         split = split_collab(name)
         if not split.is_collab:
             return OriginResult("unknown", f"{whole.detail} (not confirmed as non-Japanese)")
@@ -235,4 +236,4 @@ class OriginJudge:
         if not lookups or lookups[0].country != "foreign":
             reason = lookups[0].detail if lookups else whole.detail
             return OriginResult("unknown", f"{reason} (not confirmed as non-Japanese)")
-        return OriginResult("foreign", lookups[0].detail)
+        return OriginResult("foreign", lookups[0].detail, lookups[0].code)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import urllib.parse
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -29,8 +30,8 @@ from music_rename.origin import MusicBrainzClient, OriginJudge
 from music_rename.pipeline import Planner, Resolver, apply_rows, build_changes, proposals_to_rows
 from music_rename.plan_csv import PlanError, PlanRow, parse_plan, write_plan
 from music_rename.sources.base import SourceError
-from music_rename.sources.itunes import ITunesSource
-from music_rename.titles import TitlePlanner, looks_romanized
+from music_rename.sources.itunes import ITunesSource, same_artist
+from music_rename.titles import TitlePlanner, looks_romanized, only_bracketed_name_changes
 from tests.fakes import FakeFetcher, FakeLibrary, FakeSource, track
 
 SWORD = "Swordfishtrombones (2023 Remaster)"
@@ -41,9 +42,13 @@ SWORD_JP = "ソードフィッシュトロンボーン (2023 Remaster)"
 class FakeTitleSource(FakeSource):
     albums: dict[tuple[str, str], AlbumTitles | Exception] = field(default_factory=dict)
     album_calls: list[tuple[str, str]] = field(default_factory=list)
+    album_countries: list[tuple[str, ...]] = field(default_factory=list)
 
-    def album_titles(self, artist: str, album: str) -> AlbumTitles | None:
+    def album_titles(
+        self, artist: str, album: str, countries: Sequence[str] = ()
+    ) -> AlbumTitles | None:
         self.album_calls.append((artist, album))
+        self.album_countries.append(tuple(countries))
         value = self.albums.get((artist, album))
         if isinstance(value, Exception):
             raise value
@@ -312,7 +317,80 @@ def test_itunes_album_not_in_english_store() -> None:  # T101 via iTunes
     src = ITunesSource(f)
     f.responses[src.album_search_url("X", "A")] = {"results": [collection(1, "A", "エックス")]}
     f.responses[src.album_lookup_url("1", "us")] = {"resultCount": 0, "results": []}
+    f.responses[src.song_search_url("X", "A")] = {"results": []}
     assert src.album_titles("X", "A") is None
+
+
+def test_itunes_album_found_through_songs() -> None:  # T017
+    """Album search shows "Porgy and Bess"; the tracks (and the library) say "ポーギーとベス"."""
+    f = FakeFetcher()
+    src = ITunesSource(f)
+    artist, album = "Ella Fitzgerald & Louis Armstrong", "ポーギーとベス"
+    f.responses[src.album_search_url(artist, album)] = {
+        "results": [
+            collection(5, "Porgy and Bess", "ルイ・アームストロング & エラ・フィッツジェラルド")
+        ]
+    }
+    f.responses[src.song_search_url(artist, album)] = {
+        "results": [
+            {"collectionId": 5, "collectionName": album, "trackName": "序曲"},
+            {"collectionId": 6, "collectionName": "Other", "trackName": "x"},
+        ]
+    }
+    f.responses[src.album_lookup_url("5", "us")] = {
+        "results": [
+            collection(5, "Porgy and Bess", "Louis Armstrong & Ella Fitzgerald"),
+            song(1, "Overture"),
+        ]
+    }
+    f.responses[src.album_lookup_url("5", "jp")] = {
+        "results": [collection(5, "Porgy and Bess", "ルイ・アームストロング"), song(1, "序曲")]
+    }
+    result = src.album_titles(artist, album)
+    assert result is not None
+    assert result.tracks == {"序曲": "Overture"}
+    assert result.english_album == "Porgy and Bess"
+    assert src.album_lookup_url("6", "us") not in f.calls
+
+
+def test_itunes_album_from_home_store() -> None:  # T018
+    """Not sold in the US: the artist's own country's store supplies the titles."""
+    f = FakeFetcher()
+    src = ITunesSource(f)
+    f.responses[src.album_search_url("Jorge Ben Jor", "Força Bruta")] = {
+        "results": [collection(7, "Força Bruta", "Jorge Ben Jor")]
+    }
+    f.responses[src.album_lookup_url("7", "us")] = {"resultCount": 0, "results": []}
+    f.responses[src.album_lookup_url("7", "br")] = {
+        "results": [collection(7, "Força Bruta", "Jorge Ben Jor"), song(1, "Zé Canjica")]
+    }
+    f.responses[src.album_lookup_url("7", "jp")] = {
+        "results": [collection(7, "Força Bruta", "Jorge Ben Jor"), song(1, "ゼ・カンジカ")]
+    }
+    result = src.album_titles("Jorge Ben Jor", "Força Bruta", ["BR"])
+    assert result is not None
+    assert result.tracks == {"ゼ・カンジカ": "Zé Canjica"}
+    assert result.url.endswith("/7")
+
+
+@pytest.mark.parametrize(
+    ("library", "catalog", "same"),
+    [
+        ("Tom Waits", "tom waits", True),
+        ("Ella Fitzgerald & Louis Armstrong", "Louis Armstrong & Ella Fitzgerald", True),
+        ("Ella Fitzgerald", "Louis Armstrong & Ella Fitzgerald", True),
+        ("Tom Waits", "Tom Wait", False),
+        ("Ella Fitzgerald & Count Basie", "Ella Fitzgerald", False),
+    ],
+)
+def test_same_artist(library: str, catalog: str, same: bool) -> None:  # T019
+    assert same_artist(library, catalog) is same
+
+
+def test_planner_passes_home_country() -> None:  # T020
+    src = FakeTitleSource(albums={("Tom Waits", SWORD): tw_album()})
+    plan_titles(tw_tracks(), src, judge({"Tom Waits": "US"}))
+    assert src.album_countries == [("US",)]
 
 
 def test_itunes_album_failure() -> None:  # T106 via iTunes
@@ -495,3 +573,25 @@ def test_mostly_romanized_artist_is_dropped() -> None:  # T016: Japanese act wit
     props = TitlePlanner(src, judge({"MSC": "AU"}), messages.append).plan(tracks, [], ALL_FIELDS)
     assert props == []
     assert any("romanized" in m for m in messages)
+
+
+@pytest.mark.parametrize(
+    ("original", "proposed", "expected"),
+    [
+        ("Skit (feat. 太華)", "Skit (feat. Taika)", True),
+        ("虹の彼方に", "Over the Rainbow", False),
+        ("愛は火曜まで (Single Version)", "Love You Till Tuesday (Single Version)", False),
+        ("Song (feat. 宇多田ヒカル) [Remix]", "Song (feat. Hikaru Utada) [Remix]", True),
+    ],
+)
+def test_only_bracketed_name_changes(original: str, proposed: str, expected: bool) -> None:  # T021
+    assert only_bracketed_name_changes(original, proposed) is expected
+
+
+def test_bracketed_name_row_is_skipped() -> None:  # T021
+    album = AlbumTitles(SWORD, SWORD, "Tom Waits", {"Skit (feat. 太華)": "Skit (feat. Taika)"}, "")
+    src = FakeTitleSource(albums={("Tom Waits", SWORD): album})
+    tracks = [track("1", "Tom Waits", "Tom Waits", name="Skit (feat. 太華)", album=SWORD)]
+    (p,) = plan_titles(tracks, src, judge({"Tom Waits": "US"}))
+    assert (p.action, p.confidence) == ("skip", "low")
+    assert "brackets" in p.notes[0]

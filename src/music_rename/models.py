@@ -101,6 +101,7 @@ class Resolution:
 class OriginResult:
     origin: Origin
     reason: str
+    country: str | None = None  # ISO code when known (e.g. "BR"): a store to look titles up in
 
 
 @dataclass(frozen=True)

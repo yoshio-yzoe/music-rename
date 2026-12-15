@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from music_rename.http import Fetcher, HttpError, build_url
-from music_rename.katakana import normalize
+from music_rename.katakana import normalize, split_collab
 from music_rename.matcher import normalize_title
 from music_rename.models import AlbumTitles, Candidate, CatalogTitles
 from music_rename.sources.base import SourceError
@@ -28,6 +29,15 @@ def _records(data: object) -> list[dict[str, object]]:
 def exact_key(value: str) -> str:
     """Strict comparison key for album/artist/song names: brackets and suffixes are kept."""
     return " ".join(normalize(value).casefold().split())
+
+
+def same_artist(library: str, catalog: str) -> bool:
+    """The catalog credit names the library artist ("A & B" vs "B & A"; "A" on "A & B")."""
+    if exact_key(library) == exact_key(catalog):
+        return True
+    want = {exact_key(n) for n in split_collab(library).names}
+    have = {exact_key(n) for n in split_collab(catalog).names}
+    return bool(want) and want <= have
 
 
 def _str(record: dict[str, object], key: str) -> str | None:
@@ -188,32 +198,43 @@ class ITunesSource:
                     tracks[track_id] = title
         return collection, tracks
 
-    def album_titles(self, artist: str, album: str) -> AlbumTitles | None:
-        want_album = exact_key(album)
-        want_artist = exact_key(artist)
-        tried: set[str] = set()
-        for r in self._get(self.album_search_url(artist, album)):
-            collection_id = _str(r, "collectionId")
-            if (
-                not collection_id
-                or collection_id in tried
-                or exact_key(_str(r, "collectionName") or "") != want_album
-            ):
-                continue
-            tried.add(collection_id)
-            english, english_tracks = self._album(collection_id, self.verify_country)
-            if exact_key(_str(english, "artistName") or "") != want_artist:
-                continue  # not in the English store, or another artist's album of that name
-            local, local_tracks = self._album(collection_id, self.country)
-            titles = {
-                local_tracks[tid]: english_tracks[tid]
-                for tid in local_tracks.keys() & english_tracks.keys()
-            }
-            return AlbumTitles(
-                local_album=_str(local, "collectionName") or album,
-                english_album=_str(english, "collectionName") or "",
-                english_artist=_str(english, "artistName") or "",
-                tracks=titles,
-                url=_str(english, "collectionViewUrl") or "",
-            )
+    def _album_ids(self, artist: str, album: str) -> Iterator[str]:
+        """Catalog albums whose name equals ``album``, most likely first.
+
+        The album search returns the collection's own (often English) name, while the
+        library holds the name printed on its tracks ("Porgy and Bess" / "ポーギーとベス"),
+        so songs are searched too (lazily: only when no album found so far fits).
+        """
+        want = exact_key(album)
+        seen: set[str] = set()
+        for url in (self.album_search_url(artist, album), self.song_search_url(artist, album)):
+            for r in self._get(url):
+                cid = _str(r, "collectionId")
+                if cid and cid not in seen and exact_key(_str(r, "collectionName") or "") == want:
+                    seen.add(cid)
+                    yield cid
+
+    def album_titles(
+        self, artist: str, album: str, countries: Sequence[str] = ()
+    ) -> AlbumTitles | None:
+        stores = list(dict.fromkeys(c.lower() for c in (self.verify_country, *countries) if c))
+        for collection_id in self._album_ids(artist, album):
+            for store in stores:
+                foreign, foreign_tracks = self._album(collection_id, store)
+                if not foreign_tracks:
+                    continue  # not sold in this storefront
+                if not same_artist(artist, _str(foreign, "artistName") or ""):
+                    break  # another artist's album of that name
+                local, local_tracks = self._album(collection_id, self.country)
+                titles = {
+                    local_tracks[tid]: foreign_tracks[tid]
+                    for tid in local_tracks.keys() & foreign_tracks.keys()
+                }
+                return AlbumTitles(
+                    local_album=_str(local, "collectionName") or album,
+                    english_album=_str(foreign, "collectionName") or "",
+                    english_artist=_str(foreign, "artistName") or "",
+                    tracks=titles,
+                    url=_str(foreign, "collectionViewUrl") or "",
+                )
         return None

@@ -206,30 +206,59 @@ def resolve_entry(resolver: Resolver, entry: NameEntry) -> EntryResolution:
     return split_result
 
 
+def _credit_resolution(original: str, credit: str, title: str) -> EntryResolution:
+    """A proposal taken from the English credit of a library song."""
+    note = f"from song credit: {title}"
+    cand = Candidate(credit, "", None, "itunes")
+    return EntryResolution(
+        credit, "high", (PartResult(original, Resolution(credit, "high", cand, note)),), (note,)
+    )
+
+
+def _usable_credit(original: str, credits: Sequence[str]) -> str | None:
+    """The single English credit of a song, unless it names more acts than the original.
+
+    A credit with extra names ("... & Eric Clapton") belongs to that one song, not the act.
+    """
+    names = {c for c in credits if not has_katakana(c) and not has_japanese_script(c)}
+    if len(names) != 1:
+        return None
+    credit = names.pop()
+    if len(split_collab(credit).names) > len(split_collab(original).names):
+        return None
+    return credit
+
+
 def confirm_by_song(resolver: Resolver, entry: NameEntry, res: EntryResolution) -> EntryResolution:
-    """Raise a "medium" proposal to "high" when a library song is credited to it in the catalog.
+    """Check a weak proposal against the credit of a song the library actually has.
 
     The catalog's artist list can miss the songs we have (prolific artists, compilations,
-    collaborations), so look the song itself up: same title, same katakana credit, and an
-    English credit equal to the proposal.
+    collaborations), so look the song itself up: same title, same katakana credit.
+    "medium" becomes "high" when the English credit equals the proposal. A "low"/"none"
+    collaboration (split wrongly: "&オールスターズ" -> "Southern All Stars") is replaced
+    by the credit itself ("Louis Armstrong and His All Stars").
     """
     source = resolver.source
     limit = resolver.matching.verify_titles
-    if (
-        res.confidence != "medium"
-        or res.proposed is None
-        or limit <= 0
-        or not isinstance(source, SongVerifier)
-    ):
+    medium = res.confidence == "medium" and res.proposed is not None
+    # Only collaborations: a single katakana name with no good candidate is often a
+    # Japanese act, and its song credits would be romaji.
+    weak = res.confidence in ("low", "none") and split_collab(entry.original).is_collab
+    if not (medium or weak) or limit <= 0 or not isinstance(source, SongVerifier):
         return res
     for title in sorted(entry.titles)[:limit]:
         try:
             credits = source.credited_names(entry.original, title)
         except SourceError as e:
             return replace(res, notes=(*res.notes, f"song check failed: {e}"))
-        if any(_same_name(c, res.proposed) for c in credits):
-            note = f"confirmed by song: {title}"
-            return replace(res, confidence="high", notes=(*res.notes, note))
+        if medium:
+            if any(_same_name(c, res.proposed or "") for c in credits):
+                note = f"confirmed by song: {title}"
+                return replace(res, confidence="high", notes=(*res.notes, note))
+            continue
+        credit = _usable_credit(entry.original, credits)
+        if credit is not None:
+            return _credit_resolution(entry.original, credit, title)
     return res
 
 

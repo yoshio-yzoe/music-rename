@@ -214,7 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--config", type=Path, help="config file (default: %(default)s)")
     common.add_argument("--source", choices=SOURCE_CHOICES, help="where English names come from")
-    common.add_argument("--fields", help="comma separated: artist,album_artist")
+    common.add_argument("--fields", help="comma separated subset of: " + ",".join(ALL_FIELDS))
     common.add_argument("--refresh", action="store_true", help="ignore cached API responses")
 
     parser = argparse.ArgumentParser(

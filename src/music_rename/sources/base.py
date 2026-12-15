@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
 from music_rename.models import AlbumTitles, Candidate, CatalogTitles
@@ -44,8 +45,13 @@ class SongVerifier(Protocol):
 class TitleSource(Protocol):
     """Optional capability: English song/album titles of a catalog album."""
 
-    def album_titles(self, artist: str, album: str) -> AlbumTitles | None:
+    def album_titles(
+        self, artist: str, album: str, countries: Sequence[str] = ()
+    ) -> AlbumTitles | None:
         """The catalog album named ``album`` by ``artist`` (English name), or None.
+
+        ``countries``: extra storefronts (e.g. the artist's home country) to read the
+        titles from when the album is not sold in the default English storefront.
 
         Raises :class:`SourceError` on network or parse failures.
         """

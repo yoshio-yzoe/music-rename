@@ -79,11 +79,42 @@ def test_titles_are_limited_by_config() -> None:
 
 
 @pytest.mark.parametrize("confidence", ["high", "low", "none"])
-def test_only_medium_is_checked(confidence: Confidence) -> None:  # V005
+def test_only_medium_is_checked(confidence: Confidence) -> None:  # V005 (single names)
     src = FakeVerifyingSource(credits={("X", "A"): ["Ex"]})
     out = check(src, entry("X", "A"), res("Ex", confidence))
     assert out.confidence == confidence
     assert src.song_checks == []
+
+
+ALL_STARS = "ルイ・アームストロング&オールスターズ"
+
+
+@pytest.mark.parametrize("confidence", ["low", "none"])
+def test_weak_collaboration_takes_song_credit(confidence: Confidence) -> None:  # V008
+    src = FakeVerifyingSource(
+        credits={(ALL_STARS, "Cabaret"): ["Louis Armstrong and His All Stars"]}
+    )
+    out = check(
+        src, entry(ALL_STARS, "Cabaret"), res("Louis Armstrong&Southern All Stars", confidence)
+    )
+    assert (out.proposed, out.confidence) == ("Louis Armstrong and His All Stars", "high")
+    assert out.notes == ("from song credit: Cabaret",)
+    assert [p.name for p in out.parts] == [ALL_STARS]
+
+
+def test_credit_with_extra_names_is_not_taken() -> None:  # V009
+    original = "ジョン・メイオール&ザ・ブルースブレイカーズ"
+    src = FakeVerifyingSource(
+        credits={(original, "A"): ["John Mayall & The Bluesbreakers & Eric Clapton"]}
+    )
+    out = check(src, entry(original, "A"), res(None, "none"))
+    assert (out.proposed, out.confidence) == (None, "none")
+
+
+def test_conflicting_credits_are_not_taken() -> None:  # V010
+    src = FakeVerifyingSource(credits={("A&B", "T"): ["A & B", "A and B"]})
+    out = check(src, entry("A&B", "T"), res(None, "low"))
+    assert out.confidence == "low"
 
 
 def test_no_proposal_is_not_checked() -> None:
