@@ -89,7 +89,8 @@ enum L {
         static func section(_ k: Row.Kind, _ n: Int) -> String { "\(kind(k)) \(n)" }
 
         static func apply(_ n: Int) -> String { "\(n)件を直す" }
-        static func confirmTitle(_ p: ApplyPreview) -> String { "\(p.tracks)曲の表記を直しますか？" }
+        /// The same number as the button: one row can cover many tracks.
+        static func confirmTitle(_ n: Int) -> String { "\(n)件を直しますか？" }
         static let confirmBody = "「履歴」からいつでも元に戻せます。"
         static let confirm = "直す"
         static let cancel = "キャンセル"
@@ -109,7 +110,8 @@ enum L {
 
     enum Finished {
         static func title(_ r: RunResult, undone: Bool) -> String {
-            undone ? "\(r.tracks)曲を元に戻しました" : "\(r.tracks)曲を直しました"
+            if r.tracks == 0 { return undone ? "元に戻せませんでした" : "直せませんでした" }
+            return undone ? "元に戻しました" : "直しました"
         }
         static let body = "iPhone への反映には、時間がかかることがあります。"
         static func kept(_ n: Int) -> String { "\(n)曲は、あとで変更されていたため戻していません。" }

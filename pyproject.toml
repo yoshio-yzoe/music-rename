@@ -1,6 +1,6 @@
 [project]
 name = "music-rename"
-version = "0.3.0"
+version = "0.3.1"
 description = "Rename katakana artist names (and Japanese song/album titles) of non-Japanese artists in the macOS Music app to their original English names."
 readme = "README.md"
 license = "MIT"
@@ -42,7 +42,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.10.4,<0.11.0"]
+requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [tool.ruff]

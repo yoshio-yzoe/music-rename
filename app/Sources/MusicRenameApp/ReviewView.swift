@@ -18,7 +18,7 @@ struct ReviewView: View {
                 footer
             }
             .confirmationDialog(
-                model.pendingPreview.map(L.Review.confirmTitle) ?? "",
+                L.Review.confirmTitle(model.checkedCount),
                 isPresented: previewShown(where: { $0.changes > 0 })
             ) {
                 Button(L.Review.confirm) { model.apply() }
