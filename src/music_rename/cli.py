@@ -13,6 +13,7 @@ from typing import TextIO
 from music_rename import __version__
 from music_rename.backup import (
     BackupLog,
+    current_values,
     new_backup_path,
     plan_undo,
     read_backup,
@@ -29,7 +30,7 @@ from music_rename.config import (
     parse_fields,
     parse_source,
 )
-from music_rename.http import HttpFetcher, RateLimiter
+from music_rename.http import HttpFetcher, RateLimiter, Transport, urllib_transport
 from music_rename.library import LibraryError, LibraryGateway, OsascriptLibrary
 from music_rename.models import ALL_FIELDS, Field, Proposal, TitleProposal
 from music_rename.origin import MusicBrainzClient, OriginJudge
@@ -56,7 +57,12 @@ EXIT_INTERRUPTED = 130
 PlannerFactory = Callable[[Config, bool, Callable[[str], None]], Planner]
 
 
-def default_planner(cfg: Config, refresh: bool, progress: Callable[[str], None]) -> Planner:
+def default_planner(
+    cfg: Config,
+    refresh: bool,
+    progress: Callable[[str], None],
+    transport: Transport = urllib_transport,
+) -> Planner:
     limiter = RateLimiter(
         {
             "itunes.apple.com": cfg.rate_limit.itunes_interval_sec,
@@ -64,7 +70,8 @@ def default_planner(cfg: Config, refresh: bool, progress: Callable[[str], None])
             "api.music.apple.com": cfg.rate_limit.musickit_interval_sec,
         }
     )
-    fetcher = HttpFetcher(limiter, Cache(cfg.cache_path, cfg.cache_ttl_days), refresh=refresh)
+    cache = Cache(cfg.cache_path, cfg.cache_ttl_days)
+    fetcher = HttpFetcher(limiter, cache, transport, refresh=refresh)
     source: NameSource
     if cfg.source == "musickit":
         token = DeveloperToken(cfg.musickit)
@@ -181,12 +188,7 @@ class App:
             return EXIT_INPUT
         for p in contents.problems:
             print(f"warning: {backup}: {p}", file=self.err)
-        tracks = self.library.read_tracks()
-        current: dict[tuple[str, Field], str] = {}
-        for t in tracks:
-            for f in ALL_FIELDS:
-                current[(t.persistent_id, f)] = t.get(f)
-        plan = plan_undo(contents, current)
+        plan = plan_undo(contents, current_values(self.library.read_tracks()))
         for lc in plan.modified_since:
             c = lc.change
             self.say(f"  left as is (changed since): {c.persistent_id} {c.field} {c.new!r}")

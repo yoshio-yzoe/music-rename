@@ -14,6 +14,9 @@ Origin = Literal["jp", "foreign", "unknown"]
 Confidence = Literal["high", "medium", "low", "none"]
 Action = Literal["apply", "skip"]
 SourceName = Literal["itunes", "musickit", "dictionary"]
+# Why an artist was judged Japanese ("" when not): lets a UI explain it without parsing text.
+OriginCode = Literal["", "excluded", "jp_text", "jp_database", "jp_genre"]
+LibraryErrorCode = Literal["music_not_running", "permission_denied", "other"]
 WriteStatus = Literal["done", "conflict", "error"]
 
 CONFIDENCE_ORDER: dict[Confidence, int] = {"none": 0, "low": 1, "medium": 2, "high": 3}
@@ -95,6 +98,7 @@ class Resolution:
     confidence: Confidence
     candidate: Candidate | None
     note: str = ""
+    failed: bool = False  # a lookup failed: "no candidate" may not be the real answer
 
 
 @dataclass(frozen=True)
@@ -102,6 +106,9 @@ class OriginResult:
     origin: Origin
     reason: str
     country: str | None = None  # ISO code when known (e.g. "BR"): a store to look titles up in
+    code: OriginCode = ""
+    failed: bool = False  # the check itself failed, so nothing is known about the artist
+    weak: bool = False  # "foreign" only because nothing pointed to Japan
 
 
 @dataclass(frozen=True)
@@ -115,6 +122,9 @@ class Proposal:
     source: SourceName | None
     catalog_url: str
     notes: tuple[str, ...] = field(default_factory=tuple)
+    origin_code: OriginCode = ""
+    lookup_failed: bool = False
+    weak_origin: bool = False
 
 
 @dataclass(frozen=True)

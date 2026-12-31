@@ -22,6 +22,7 @@ from music_rename.sources.base import SourceError, TitleSource
 from music_rename.sources.itunes import exact_key
 
 Progress = Callable[[str], None]
+Step = Callable[[str, int, int, str], None]  # phase, index (from 1), total, name
 
 # One Hepburn/Kunrei syllable, a syllabic n, or the first half of a doubled consonant.
 _ROMAJI_WORD = re.compile(
@@ -180,6 +181,7 @@ class TitlePlanner:
     source: TitleSource
     judge: OriginJudge
     progress: Progress = lambda _msg: None
+    on_step: Step = lambda _phase, _index, _total, _name: None
 
     def plan(
         self,
@@ -191,6 +193,7 @@ class TitlePlanner:
         out: list[TitleProposal] = []
         total = len(targets)
         for i, (artist, artist_tracks) in enumerate(targets.items(), start=1):
+            self.on_step("titles", i, total, artist)
             genres = {t.genre for t in artist_tracks if t.genre}
             origin: OriginResult = self.judge.confirmed_foreign(artist, genres)
             if origin.origin != "foreign":

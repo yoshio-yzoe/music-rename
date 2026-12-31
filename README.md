@@ -13,6 +13,14 @@ English titles as well (e.g. Tom Waits `地獄に落ちた男の歌` → `Down, 
 - You review every change in a **CSV** first (can be turned off).
 - Every write is recorded first, and **`undo`** puts everything back.
 
+## Mac app
+
+There is also a double-click version (macOS 14.4 or later, Apple silicon, Japanese UI).
+Download `MusicRename-<version>.dmg` from [Releases](https://github.com/yoshio-yzoe/music-rename/releases)
+and put the app in Applications. To look up English names it sends artist names and some album
+and song titles to Apple's iTunes Search and MusicBrainz. The rest of this page is about the
+command line version.
+
 ## Requirements
 
 - macOS with the Music app (tested on macOS 26)
@@ -76,7 +84,8 @@ Even with review off a CSV record and a backup are written, so `undo` always wor
    your library. `high` = at least 1 album or 2 songs match.
 3. **Japanese or not**: names with kanji/hiragana are Japanese. Otherwise MusicBrainz
    (country `JP`) and Japanese genres (J-Pop, Anime, ...) are used. Apple's catalog has
-   no "country" field, so MusicKit does not improve this part.
+   no "country" field, so MusicKit does not improve this part. If the katakana name gives
+   no answer, the English one is tried; artists confirmed by neither are left as `skip`.
 4. **Song and album titles**: only for artists that MusicBrainz places outside Japan
    (no Japanese genre, not in `[exclude]`), so English-named Japanese acts keep their
    Japanese titles. The album is found by its name or, when the store lists it under

@@ -11,3 +11,7 @@ dist/
 *.p8
 *.csv
 !tests/fixtures/**/*.csv
+
+# Mac app
+app/.build/
+app/dist/

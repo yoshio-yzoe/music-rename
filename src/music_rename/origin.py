@@ -181,9 +181,10 @@ class OriginJudge:
                 return g
         return None
 
-    def judge(self, name: str, genres: Iterable[str]) -> OriginResult:
+    def judge(self, name: str, genres: Iterable[str], english: str | None = None) -> OriginResult:
+        """``english``: the catalog's name, asked when the katakana one gives no answer."""
         if _norm(name) in self.exclude:
-            return OriginResult("jp", "excluded by config")
+            return OriginResult("jp", "excluded by config", code="excluded")
         jp_genre = self.is_jp_genre(genres)
         genre_part = f"genre {jp_genre}" if jp_genre else "no Japanese genre"
         mb = (
@@ -191,16 +192,34 @@ class OriginJudge:
             if self.musicbrainz is not None
             else MbLookup("error", "MusicBrainz disabled")
         )
+        if (
+            self.musicbrainz is not None
+            and english
+            and _key(english) != _key(name)
+            and mb.country in ("none", "error")
+        ):
+            # Many foreign artists have no katakana alias, and MusicBrainz is often busy.
+            # Strict: a Japanese act of that exact name wins over any namesake.
+            second = self.musicbrainz.lookup(english, strict=True)
+            if second.country != "none":
+                mb = second
         if mb.country == "jp":
-            return OriginResult("jp", mb.detail)
+            return OriginResult("jp", mb.detail, code="jp_database")
         if mb.country == "foreign":
             if jp_genre:
                 return OriginResult("unknown", f"{mb.detail}, but {genre_part}")
             return OriginResult("foreign", mb.detail)
         # no match or error: genre only
         if jp_genre:
-            return OriginResult("jp", f"{mb.detail}; {genre_part}")
-        return OriginResult("foreign", f"{mb.detail}; {genre_part} (weak evidence)")
+            return OriginResult("jp", f"{mb.detail}; {genre_part}", code="jp_genre")
+        if mb.country == "error" and self.musicbrainz is not None:
+            # An outage says nothing about the artist: never read it as "not Japanese".
+            return OriginResult("unknown", f"{mb.detail}; {genre_part}", failed=True)
+        return OriginResult(
+            "foreign",
+            f"{mb.detail}; {genre_part} (weak evidence)",
+            weak=self.musicbrainz is not None,  # without MusicBrainz, genre is all there is
+        )
 
     def confirmed_foreign(self, name: str, genres: Iterable[str]) -> OriginResult:
         """Strict check used before renaming song/album titles.
@@ -210,17 +229,17 @@ class OriginJudge:
         Anything less certain is "unknown", so Japanese titles of Japanese acts stay as they are.
         """
         if _norm(name) in self.exclude:
-            return OriginResult("jp", "excluded by config")
+            return OriginResult("jp", "excluded by config", code="excluded")
         jp_genre = self.is_jp_genre(genres)
         if jp_genre:
-            return OriginResult("jp", f"genre {jp_genre}")
+            return OriginResult("jp", f"genre {jp_genre}", code="jp_genre")
         if self.musicbrainz is None:
             return OriginResult("unknown", "MusicBrainz disabled")
         # Primary names only: an alias match is how "MSC" (Japanese hip-hop) became
         # "My Secret Circus" (Melbourne).
         whole = self.musicbrainz.lookup(name, strict=True)
         if whole.country == "jp":
-            return OriginResult("jp", whole.detail)
+            return OriginResult("jp", whole.detail, code="jp_database")
         if whole.country == "foreign":
             return OriginResult("foreign", whole.detail, whole.code)
         split = split_collab(name)
@@ -232,7 +251,7 @@ class OriginJudge:
         ]
         jp = [m for m in lookups if m.country == "jp"]
         if jp:
-            return OriginResult("jp", jp[0].detail)
+            return OriginResult("jp", jp[0].detail, code="jp_database")
         if not lookups or lookups[0].country != "foreign":
             reason = lookups[0].detail if lookups else whole.detail
             return OriginResult("unknown", f"{reason} (not confirmed as non-Japanese)")

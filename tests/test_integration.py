@@ -91,6 +91,10 @@ def http(fail_itunes: bool = False) -> FakeFetcher:
         f.responses[mb.query_url(kana)] = {
             "artists": ([{"name": kana, "score": 100, "country": country}] if country else [])
         }
+        if country is None:  # listed under the English name only
+            f.responses[mb.query_url(en)] = {
+                "artists": [{"name": en, "score": 100, "country": "US"}]
+            }
     return f
 
 

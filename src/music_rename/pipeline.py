@@ -22,6 +22,7 @@ from music_rename.models import (
     Confidence,
     Field,
     NameEntry,
+    OriginCode,
     OriginResult,
     Proposal,
     Resolution,
@@ -33,7 +34,7 @@ from music_rename.models import (
 from music_rename.origin import OriginJudge
 from music_rename.plan_csv import PlanRow
 from music_rename.sources.base import NameSource, SongVerifier, SourceError, TitleSource
-from music_rename.titles import TitlePlanner
+from music_rename.titles import Step, TitlePlanner
 
 Progress = Callable[[str], None]
 
@@ -108,7 +109,7 @@ class Resolver:
         try:
             candidates = self.source.search_artist(name)
         except SourceError as e:
-            return Resolution(None, "none", None, f"search failed: {e}")
+            return Resolution(None, "none", None, f"search failed: {e}", failed=True)
         if not candidates:
             return Resolution(None, "none", None, "no candidate found")
         best: Resolution | None = None
@@ -117,7 +118,7 @@ class Resolver:
                 titles = self.source.catalog_titles(cand)
             except SourceError as e:
                 note = f"catalog lookup failed: {e}"
-                result = Resolution(cand.name, "low", cand, note)
+                result = Resolution(cand.name, "low", cand, note, failed=True)
             else:
                 s = score(
                     entry.albums,
@@ -269,19 +270,28 @@ def judge_origin(judge: OriginJudge, entry: NameEntry, res: EntryResolution) -> 
             continue
         cand = p.resolution.candidate
         if cand is not None and (has_katakana(cand.name) or has_japanese_script(cand.name)):
-            results.append(OriginResult("jp", f"catalog has no English name ({cand.name})"))
+            results.append(
+                OriginResult("jp", f"catalog has no English name ({cand.name})", code="jp_text")
+            )
             continue
         genres = set(entry.genres)
         if cand is not None and cand.genre:
             genres.add(cand.genre)
-        results.append(judge.judge(p.name.strip(), genres))
+        results.append(judge.judge(p.name.strip(), genres, cand.name if cand else None))
     if not results:
         return OriginResult("unknown", "no katakana part")
     for wanted in ("jp", "unknown"):
         hits = [r for r in results if r.origin == wanted]
         if hits:
-            return OriginResult(hits[0].origin, " / ".join(r.reason for r in hits))
-    return OriginResult("foreign", " / ".join(r.reason for r in results))
+            return OriginResult(
+                hits[0].origin,
+                " / ".join(r.reason for r in hits),
+                code=hits[0].code,
+                failed=any(r.failed for r in hits),
+            )
+    return OriginResult(
+        "foreign", " / ".join(r.reason for r in results), weak=any(r.weak for r in results)
+    )
 
 
 def default_action(
@@ -314,16 +324,20 @@ def make_proposal(
         confidence=res.confidence,
         origin=origin.origin,
         origin_reason=origin.reason,
-        action=default_action(
-            origin.origin, res.confidence, proposed, entry.original, review=review
-        ),
+        action="skip"
+        if origin.failed or (review and origin.weak)
+        else default_action(origin.origin, res.confidence, proposed, entry.original, review=review),
         source=source,
         catalog_url=" ".join(urls),
         notes=tuple(notes),
+        origin_code=origin.code,
+        weak_origin=origin.weak,
+        lookup_failed=origin.failed
+        or any(p.resolution is not None and p.resolution.failed for p in res.parts),
     )
 
 
-def excluded_proposal(entry: NameEntry, reason: str) -> Proposal:
+def excluded_proposal(entry: NameEntry, reason: str, code: OriginCode) -> Proposal:
     return Proposal(
         entry=entry,
         proposed=None,
@@ -333,6 +347,7 @@ def excluded_proposal(entry: NameEntry, reason: str) -> Proposal:
         action="skip",
         source=None,
         catalog_url="",
+        origin_code=code,
     )
 
 
@@ -341,15 +356,17 @@ class Planner:
     resolver: Resolver
     judge: OriginJudge
     progress: Progress = lambda _msg: None
+    on_step: Step = lambda _phase, _index, _total, _name: None
 
     def plan(self, entries: Sequence[NameEntry], *, review: bool) -> list[Proposal]:
         proposals: list[Proposal] = []
         total = len(entries)
         for i, entry in enumerate(entries, start=1):
+            self.on_step("artists", i, total, entry.original)
             if normalize(entry.original).casefold() in self.judge.exclude:
-                p = excluded_proposal(entry, "excluded by config")
+                p = excluded_proposal(entry, "excluded by config", "excluded")
             elif has_japanese_script(entry.original):
-                p = excluded_proposal(entry, "contains kanji/hiragana")
+                p = excluded_proposal(entry, "contains kanji/hiragana", "jp_text")
             else:
                 res = confirm_by_song(self.resolver, entry, resolve_entry(self.resolver, entry))
                 origin = judge_origin(self.judge, entry, res)
@@ -370,7 +387,8 @@ class Planner:
         source = self.resolver.source
         if not any(f in TITLE_FIELDS for f in fields) or not isinstance(source, TitleSource):
             return []
-        return TitlePlanner(source, self.judge, self.progress).plan(tracks, proposals, fields)
+        planner = TitlePlanner(source, self.judge, self.progress, self.on_step)
+        return planner.plan(tracks, proposals, fields)
 
 
 # ---------------------------------------------------------------- apply
@@ -424,13 +442,14 @@ def apply_rows(
     backup_dir: Path,
     *,
     dry_run: bool,
+    on_progress: Callable[[int, int], None] = lambda _done, _total: None,
 ) -> ApplySummary:
     tracks = library.read_tracks()  # re-read: only tracks that still match are changed
     changes = build_changes(rows, tracks, fields)
     if dry_run or not changes:
         return ApplySummary(changes, [], None)
     log = BackupLog(new_backup_path(backup_dir))
-    results = write_with_backup(library, log, changes)
+    results = write_with_backup(library, log, changes, on_progress)
     return ApplySummary(changes, results, log.path)
 
 

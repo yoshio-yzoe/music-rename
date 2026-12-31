@@ -1,0 +1,2 @@
+{"type": "hello", "protocol": 1, "version": "0.0.0"}
+{"type": "error", "code": "bad_request", "detail": "unknown backup"}

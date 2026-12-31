@@ -11,7 +11,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Protocol, cast
 
-from music_rename.models import Change, TrackRef, WriteResult, WriteStatus
+from music_rename.models import Change, LibraryErrorCode, TrackRef, WriteResult, WriteStatus
 
 CHUNK_SIZE = 200
 _JXA_FIELD = {"artist": "artist", "album_artist": "albumArtist", "name": "name", "album": "album"}
@@ -19,6 +19,10 @@ _JXA_FIELD = {"artist": "artist", "album_artist": "albumArtist", "name": "name",
 
 class LibraryError(Exception):
     """The Music app cannot be used (not running, permission denied, script failure)."""
+
+    def __init__(self, message: str, code: LibraryErrorCode = "other") -> None:
+        super().__init__(message)
+        self.code: LibraryErrorCode = code
 
 
 class LibraryGateway(Protocol):
@@ -40,16 +44,25 @@ def _script_path(name: str) -> str:
     return str(resources.files("music_rename.jxa").joinpath(name))
 
 
-def explain_osascript_error(stderr: str) -> str:
+def osascript_error_code(stderr: str) -> LibraryErrorCode:
     if "MUSIC_NOT_RUNNING" in stderr:
-        return "The Music app is not running. Open Music and try again."
+        return "music_not_running"
     if "-1743" in stderr or "Not authorized" in stderr:
+        return "permission_denied"
+    if "-600" in stderr:
+        return "music_not_running"
+    return "other"
+
+
+def explain_osascript_error(stderr: str) -> str:
+    code = osascript_error_code(stderr)
+    if code == "music_not_running":
+        return "The Music app is not running. Open Music and try again."
+    if code == "permission_denied":
         return (
             "Permission denied to control Music. Allow it in System Settings > "
             "Privacy & Security > Automation (enable Music for your terminal app)."
         )
-    if "-600" in stderr:
-        return "The Music app is not running. Open Music and try again."
     return f"osascript failed: {stderr.strip()}"
 
 
@@ -113,7 +126,9 @@ class OsascriptLibrary:
     def _run(self, script: str, *args: str) -> str:
         proc = self.runner(["osascript", "-l", "JavaScript", _script_path(script), *args])
         if proc.returncode != 0:
-            raise LibraryError(explain_osascript_error(proc.stderr))
+            raise LibraryError(
+                explain_osascript_error(proc.stderr), osascript_error_code(proc.stderr)
+            )
         return proc.stdout
 
     def read_tracks(self) -> list[TrackRef]:

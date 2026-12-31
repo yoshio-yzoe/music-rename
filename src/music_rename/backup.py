@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import cast
 
 from music_rename.library import LibraryGateway, chunked
-from music_rename.models import ALL_FIELDS, Change, Field, WriteResult
+from music_rename.models import ALL_FIELDS, Change, Field, TrackRef, WriteResult
 
 
 def new_backup_path(directory: Path, now: Callable[[], datetime] = datetime.now) -> Path:
@@ -68,7 +68,10 @@ class BackupLog:
 
 
 def write_with_backup(
-    library: LibraryGateway, log: BackupLog, changes: Sequence[Change]
+    library: LibraryGateway,
+    log: BackupLog,
+    changes: Sequence[Change],
+    on_progress: Callable[[int, int], None] = lambda _done, _total: None,
 ) -> list[WriteResult]:
     """Write in chunks; each chunk is logged as pending before it is sent to the app."""
     results: list[WriteResult] = []
@@ -77,6 +80,7 @@ def write_with_backup(
         chunk_results = library.write(chunk)
         log.record_results(seqs, chunk_results)
         results.extend(chunk_results)
+        on_progress(len(results), len(changes))
     return results
 
 
@@ -139,6 +143,10 @@ class UndoPlan:
     changes: list[Change]
     already_original: int
     modified_since: list[LoggedChange]
+
+
+def current_values(tracks: Iterable[TrackRef]) -> dict[tuple[str, Field], str]:
+    return {(t.persistent_id, f): t.get(f) for t in tracks for f in ALL_FIELDS}
 
 
 def plan_undo(contents: BackupContents, current: dict[tuple[str, Field], str]) -> UndoPlan:

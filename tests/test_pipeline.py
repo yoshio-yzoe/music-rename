@@ -4,7 +4,7 @@ import pytest
 
 from music_rename.config import MatchingConfig
 from music_rename.models import Confidence, OriginResult
-from music_rename.origin import OriginJudge
+from music_rename.origin import MusicBrainzClient, OriginJudge
 from music_rename.pipeline import (
     Planner,
     Resolver,
@@ -15,7 +15,7 @@ from music_rename.pipeline import (
     uncertain_applied,
 )
 from music_rename.plan_csv import PlanRow
-from tests.fakes import FakeSource, cand, catalog, track
+from tests.fakes import FakeFetcher, FakeSource, cand, catalog, track
 
 
 @pytest.mark.parametrize(
@@ -137,7 +137,7 @@ class StubJudge(OriginJudge):
         super().__init__(None, frozenset(), frozenset({"excluded"}))
         self.table = table
 
-    def judge(self, name: str, genres: object) -> OriginResult:
+    def judge(self, name: str, genres: object, english: str | None = None) -> OriginResult:
         o = self.table.get(name, "foreign")
         return OriginResult(o, f"stub {o}")  # type: ignore[arg-type]
 
@@ -226,3 +226,28 @@ def test_catalog_without_english_name_is_jp() -> None:
     e = collect_entries([track("1", "カルデラビスタ")], ("artist",))
     p = Planner(resolver(src), StubJudge({})).plan(e, review=False)[0]
     assert (p.origin, p.action) == ("jp", "skip")
+
+
+def test_failed_country_lookup_is_never_applied_by_default() -> None:
+    """サンボマスター was preselected for renaming while MusicBrainz was refusing requests."""
+    src = FakeSource(
+        artists={"サンボマスター": [cand("Sambomaster", "1")]}, catalogs={"1": catalog(["A"])}
+    )
+    e = collect_entries([track("1", "サンボマスター", album="A")], ("artist",))
+    judge = OriginJudge.create(MusicBrainzClient(FakeFetcher()))  # every request fails
+    p = Planner(resolver(src), judge).plan(e, review=False)[0]
+    assert (p.proposed, p.confidence) == ("Sambomaster", "high")
+    assert (p.origin, p.action, p.lookup_failed) == ("unknown", "skip", True)
+
+
+@pytest.mark.parametrize(("review", "action"), [(True, "skip"), (False, "apply")])
+def test_unlisted_artist_needs_review(review: bool, action: str) -> None:
+    """チプルソ (a Japanese rapper): not in MusicBrainz, no Japanese genre."""
+    src = FakeSource(artists={"チプルソ": [cand("Tipleso", "1")]}, catalogs={"1": catalog(["A"])})
+    e = collect_entries([track("1", "チプルソ", album="A")], ("artist",))
+    fetcher = FakeFetcher()
+    client = MusicBrainzClient(fetcher)
+    for name in ("チプルソ", "Tipleso"):
+        fetcher.responses[client.query_url(name)] = {"artists": []}
+    p = Planner(resolver(src), OriginJudge.create(client)).plan(e, review=review)[0]
+    assert (p.origin, p.weak_origin, p.action) == ("foreign", True, action)

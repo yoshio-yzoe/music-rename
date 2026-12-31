@@ -83,10 +83,10 @@ def test_extra_genres() -> None:  # O010
     assert j.judge("X", ["visual kei"]).origin == "jp"
 
 
-def test_mb_failure_falls_back_to_genre() -> None:  # O101
+def test_mb_failure_is_not_evidence_of_a_foreign_artist() -> None:  # O101
     j, _ = make({"X": HttpError("u", 503, "HTTP error"), "Y": HttpError("u", 503, "HTTP error")})
     r = j.judge("X", ["Rock"])
-    assert r.origin == "foreign"
+    assert (r.origin, r.failed) == ("unknown", True)
     assert "unavailable" in r.reason
     assert j.judge("Y", ["J-Pop"]).origin == "jp"
 
@@ -169,3 +169,28 @@ def test_strict_foreign_namesakes_stay_foreign() -> None:
         }
     )
     assert j.confirmed_foreign("Rush", ["Rock"]).origin == "foreign"
+
+
+BUSY = HttpError("u", 503, "HTTP error")
+
+
+def test_english_name_is_asked_when_katakana_gives_no_answer() -> None:
+    """オリヴィア・ディーン: busy or unlisted in katakana, listed as Olivia Dean (GB)."""
+    dean = mb_response({"name": "Olivia Dean", "score": 100, "country": "GB"})
+    for first in (NONE, BUSY):
+        j, _ = make({"オリヴィア・ディーン": first, "Olivia Dean": dean})
+        r = j.judge("オリヴィア・ディーン", ["Pop"], "Olivia Dean")
+        assert (r.origin, r.weak, r.failed) == ("foreign", False, False)
+
+
+def test_english_name_can_reveal_a_japanese_act() -> None:
+    act = {"name": "サンボマスター", "sort-name": "Sambomaster", "score": 100, "country": "JP"}
+    j, _ = make({"サンボマスター": BUSY, "Sambomaster": mb_response(act)})
+    assert j.judge("サンボマスター", ["Rock"], "Sambomaster").origin == "jp"
+
+
+def test_no_answer_for_either_name() -> None:
+    j, _ = make({"X": BUSY, "Y": NONE, "Ex": NONE, "Why": BUSY})
+    assert j.judge("X", ["Rock"], "Ex").failed
+    assert j.judge("Y", ["Rock"], "Why").failed
+    assert j.judge("Y", ["Rock"], "Ex").weak

@@ -1,0 +1,3 @@
+{"type": "hello", "protocol": 1, "version": "0.0.0"}
+{"type": "history", "id": "20270101-120000.jsonl", "date": "2027-01-01T12:00:00", "tracks": 2, "restorable": 2, "is_undo": false, "samples": [{"old": "テイラー・スウィフト", "new": "Taylor Swift"}, {"old": "アワ・ソング", "new": "Our Song"}]}
+{"type": "done", "rows": 1}
