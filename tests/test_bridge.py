@@ -70,7 +70,7 @@ def library() -> FakeLibrary:
             track("T3", "スピッツ", "スピッツ", name="ロビンソン", album="ハチミツ"),
             track("T4", "ミノタウロス", "", name="x", album="y"),
             track("T5", "デス", "デス", name="Zombie Ritual", album="Leprosy"),
-            track("T6", "AIドル・なぎさ", "", name="z", album="z"),
+            track("T6", "DJ・はなこ", "", name="z", album="z"),
             track("T7", "ナゾノヒト", "", name="q", album="q"),
             track("T8", "チプルソ", "", name="r", album="Rap"),
         ]
@@ -163,7 +163,7 @@ def test_checked_equals_cli_action(session: Session) -> None:  # B2, B4
     [
         ("テイラー・スウィフト", "ready", "matched"),
         ("スピッツ", "japanese", "jp_database"),
-        ("AIドル・なぎさ", "japanese", "jp_text"),
+        ("DJ・はなこ", "japanese", "jp_text"),
         ("ミノタウロス", "check", "weak_match"),
         ("チプルソ", "check", "maybe_japanese"),
         ("デス", "check", "lookup_failed"),

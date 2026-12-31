@@ -1,6 +1,6 @@
 {"type": "hello", "protocol": 1, "version": "0.0.0"}
 {"type": "progress", "phase": "reading", "index": 0, "total": 0, "name": ""}
-{"type": "progress", "phase": "artists", "index": 1, "total": 7, "name": "AIドル・なぎさ"}
+{"type": "progress", "phase": "artists", "index": 1, "total": 7, "name": "DJ・はなこ"}
 {"type": "progress", "phase": "artists", "index": 2, "total": 7, "name": "スピッツ"}
 {"type": "progress", "phase": "artists", "index": 3, "total": 7, "name": "チプルソ"}
 {"type": "progress", "phase": "artists", "index": 4, "total": 7, "name": "テイラー・スウィフト"}
@@ -8,7 +8,7 @@
 {"type": "progress", "phase": "artists", "index": 6, "total": 7, "name": "ナゾノヒト"}
 {"type": "progress", "phase": "artists", "index": 7, "total": 7, "name": "ミノタウロス"}
 {"type": "progress", "phase": "titles", "index": 1, "total": 1, "name": "Taylor Swift"}
-{"type": "row", "id": "a0", "kind": "artist", "original": "AIドル・なぎさ", "proposed": "", "planned": "AIドル・なぎさ", "fields": ["artist"], "artist": "", "group": "japanese", "reason": "jp_text", "checked": false, "tracks": 1, "albums": ["z"], "urls": []}
+{"type": "row", "id": "a0", "kind": "artist", "original": "DJ・はなこ", "proposed": "", "planned": "DJ・はなこ", "fields": ["artist"], "artist": "", "group": "japanese", "reason": "jp_text", "checked": false, "tracks": 1, "albums": ["z"], "urls": []}
 {"type": "row", "id": "a1", "kind": "artist", "original": "スピッツ", "proposed": "Spitz", "planned": "スピッツ", "fields": ["artist", "album_artist"], "artist": "", "group": "japanese", "reason": "jp_database", "checked": false, "tracks": 1, "albums": ["ハチミツ"], "urls": ["https://music.apple.com/jp/artist/2"]}
 {"type": "row", "id": "a2", "kind": "artist", "original": "チプルソ", "proposed": "Tipleso", "planned": "チプルソ", "fields": ["artist"], "artist": "", "group": "check", "reason": "maybe_japanese", "checked": false, "tracks": 1, "albums": ["Rap"], "urls": ["https://music.apple.com/jp/artist/5"]}
 {"type": "row", "id": "a3", "kind": "artist", "original": "テイラー・スウィフト", "proposed": "Taylor Swift", "planned": "Taylor Swift", "fields": ["artist", "album_artist"], "artist": "", "group": "ready", "reason": "matched", "checked": true, "tracks": 1, "albums": ["TS"], "urls": ["https://music.apple.com/jp/artist/1"]}

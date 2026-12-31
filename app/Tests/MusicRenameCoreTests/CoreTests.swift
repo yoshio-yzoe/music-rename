@@ -138,13 +138,13 @@ final class ModelTests: XCTestCase {
 
     func testIncludeMovesARowOutOfLeaveAsIs() async throws {
         try await scanned()
-        let named = row("スピッツ"), unnamed = row("AIドル・なぎさ")
+        let named = row("スピッツ"), unnamed = row("DJ・はなこ")
         XCTAssertTrue(named.canApply)
         XCTAssertFalse(unnamed.canApply)
         model.include(id: named.id)
         model.include(id: unnamed.id)
-        XCTAssertEqual([row("スピッツ").group, row("AIドル・なぎさ").group], [.ready, .check])
-        XCTAssertEqual([row("スピッツ").checked, row("AIドル・なぎさ").checked], [true, false])
+        XCTAssertEqual([row("スピッツ").group, row("DJ・はなこ").group], [.ready, .check])
+        XCTAssertEqual([row("スピッツ").checked, row("DJ・はなこ").checked], [true, false])
         XCTAssertEqual(model.count(in: .japanese), 0)
     }
 
